@@ -138,3 +138,12 @@ Before release, record separately:
 ## Known environment limitation
 
 The original development machine has PHP 8.2.12. It can run isolated tests and syntax checks, but it cannot execute Pelican, Filament 5, Laravel 13, or full integration tests that require PHP 8.4+. Do not report those checks as passed without running them in a compatible environment.
+
+On Windows/XAMPP installations where OpenSSL reports that its configuration file cannot be found, point the test process at the configuration shipped with that PHP installation. For the current development machine, Git Bash uses:
+
+```bash
+cd oauth-provider
+OPENSSL_CONF="C:/xampp/php/extras/openssl/openssl.cnf" composer test
+```
+
+This is a local test-environment workaround only. Do not hard-code an OpenSSL configuration path in plugin code or production configuration.

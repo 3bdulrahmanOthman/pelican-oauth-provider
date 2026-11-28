@@ -44,18 +44,18 @@ Research completed on 2026-11-28:
 
 ## Phase 1 — Plugin scaffold and pure security primitives
 
-**Status: next**
+**Status: complete (isolated unit verification; Pelican runtime integration pending)**
 
 ### Work
 
-- [ ] Add valid `oauth-provider/plugin.json`.
-- [ ] Add `OAuthProviderPlugin`, service providers, and config file.
-- [ ] Add Composer development metadata and committed lockfile.
-- [ ] Implement `RedirectUriValidator`.
-- [ ] Implement `PkceValidator` for `S256`.
-- [ ] Implement `ScopeRegistry`.
-- [ ] Implement client ID/secret generation and constant-time verification.
-- [ ] Implement key-file primitives with encrypted private-key storage.
+- [x] Add valid `oauth-provider/plugin.json`.
+- [x] Add `OAuthProviderPlugin`, service providers, and config file.
+- [x] Add Composer development metadata and committed lockfile.
+- [x] Implement `RedirectUriValidator`.
+- [x] Implement `PkceValidator` for `S256`.
+- [x] Implement `ScopeRegistry`.
+- [x] Implement client ID/secret generation and constant-time verification.
+- [x] Implement key-file primitives with encrypted private-key storage.
 
 ### Acceptance criteria
 
@@ -67,9 +67,17 @@ Research completed on 2026-11-28:
 - Unit tests prove encrypted key files contain no plaintext private key and JWKS exposes only public parameters.
 - `composer test`, PHP syntax checks, and `composer audit` pass.
 
+### Verification (2026-11-29)
+
+- PHPUnit: 115 tests, 173 assertions, 1 skipped.
+- The skip is the POSIX `0700`/`0600` permission assertion on Windows; Windows ACL behavior is not verified.
+- Pint, PHP syntax checks, Composer audit, Composer validation, and max-level PHPStan over the pure security primitives pass.
+- Independent review findings are covered by regressions: exact 43-character PKCE challenges, malformed percent escapes, weak restored RSA keys, and empty requested-scope lists.
+- Not yet verified: Pelican plugin discovery/loading, Filament registration, the real Laravel `Crypt` adapter, migrations, sessions, MFA middleware, routes, or live OAuth endpoints. These require a PHP 8.4+ Pelican environment and must not be inferred from the unit results.
+
 ## Phase 2 — Database schema and Eloquent models
 
-**Status: pending**
+**Status: next**
 
 ### Work
 

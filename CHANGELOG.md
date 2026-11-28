@@ -14,12 +14,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - PHPUnit, Pint, Composer audit, and PHP syntax CI checks.
 - Dependabot configuration for Composer dependencies and GitHub Actions.
 - Locked standalone development dependencies for the plugin.
+- Pelican plugin scaffold with manifest, service provider, configuration, and disabled-by-default behavior.
+- Redirect URI, PKCE `S256`, scope, and OAuth client-secret security primitives with unit coverage.
+- Encrypted signing-key file storage with atomic writes, strict RSA validation, and public-only JWKS export.
 
 ### Planned
 
 - Authorization-code and refresh-token grants.
 - Mandatory PKCE `S256` and explicit consent.
 - OIDC discovery, JWKS, ID tokens, and UserInfo.
-- Encrypted signing-key management and rotation.
+- Signing-key rotation and active-key management.
 - Replay protection and token-family revocation.
 - Filament client administration and custom permissions.

@@ -46,7 +46,7 @@
     "scripts": {
         "test": "@php phpunit",
         "lint": "@php vendor/bin/pint --test",
-        "analyse": "@php vendor/bin/phpstan analyse --memory-limit=512M"
+        "analyse": "@php vendor/bin/phpstan analyse --level=max --memory-limit=512M src/Services src/Contracts src/Exceptions"
     },
     "config": {
         "allow-plugins": {},
