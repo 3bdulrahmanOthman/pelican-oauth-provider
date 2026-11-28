@@ -1,0 +1,359 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PanelAuth\OAuthProvider\Services;
+
+use OpenSSLAsymmetricKey;
+use PanelAuth\OAuthProvider\Contracts\KeyEncryptor;
+use PanelAuth\OAuthProvider\Exceptions\KeyStorageException;
+use Throwable;
+
+/**
+ * @phpstan-type KeyRecord array{version: 1, kid: string, algorithm: 'RS256', private_key: string, public_key: string, created_at: int, retired_at: int|null}
+ * @phpstan-type PublicJwk array{kty: 'RSA', n: string, e: string, kid: string, use: 'sig', alg: 'RS256'}
+ */
+final class EncryptedKeyStore
+{
+    private const KID_PATTERN = '/\A[A-Za-z0-9_-]{22}\z/';
+
+    private const MIN_RSA_BITS = 2048;
+
+    private const MAX_RSA_BITS = 8192;
+
+    private const MAX_FILE_BYTES = 1_048_576;
+
+    public function __construct(
+        private readonly string $directory,
+        private readonly KeyEncryptor $encryptor,
+        private readonly int $rsaBits = 3072,
+    ) {
+        if ($directory === '' || $rsaBits < self::MIN_RSA_BITS || $rsaBits > self::MAX_RSA_BITS || $rsaBits % 256 !== 0) {
+            throw new KeyStorageException;
+        }
+    }
+
+    public function create(): string
+    {
+        try {
+            $this->ensureDirectory();
+            $privateKey = $this->generateRsaKey();
+            $details = openssl_pkey_get_details($privateKey);
+
+            if (! is_array($details)) {
+                throw new KeyStorageException;
+            }
+
+            $rsa = $details['rsa'] ?? null;
+            $publicKeyPem = $details['key'] ?? null;
+
+            if (! is_array($rsa)
+                || ! is_string($rsa['n'] ?? null)
+                || ! is_string($rsa['e'] ?? null)
+                || ! is_string($publicKeyPem)) {
+                throw new KeyStorageException;
+            }
+
+            $privateKeyPem = '';
+
+            if (! openssl_pkey_export($privateKey, $privateKeyPem) || ! is_string($privateKeyPem)) {
+                throw new KeyStorageException;
+            }
+
+            $kid = $this->generateKeyId();
+            $record = [
+                'version' => 1,
+                'kid' => $kid,
+                'algorithm' => 'RS256',
+                'private_key' => $this->encryptor->encrypt($privateKeyPem),
+                'public_key' => $publicKeyPem,
+                'created_at' => time(),
+                'retired_at' => null,
+            ];
+
+            $this->writeAtomically(
+                $this->keyPath($kid),
+                json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+            );
+
+            return $kid;
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
+        }
+    }
+
+    public function privateKey(string $kid): OpenSSLAsymmetricKey
+    {
+        try {
+            $record = $this->readRecord($kid);
+            $privateKey = openssl_pkey_get_private($this->encryptor->decrypt($record['private_key']));
+
+            if (! $privateKey instanceof OpenSSLAsymmetricKey) {
+                throw new KeyStorageException;
+            }
+
+            $privateDetails = openssl_pkey_get_details($privateKey);
+            $publicDetails = openssl_pkey_get_details($this->publicKeyFromPem($record['public_key']));
+
+            if (! is_array($privateDetails)
+                || ! is_array($publicDetails)
+                || ($privateDetails['type'] ?? null) !== OPENSSL_KEYTYPE_RSA) {
+                throw new KeyStorageException;
+            }
+
+            $privateRsa = $privateDetails['rsa'] ?? null;
+            $publicRsa = $publicDetails['rsa'] ?? null;
+
+            if (! is_array($privateRsa)
+                || ! is_array($publicRsa)
+                || ! is_string($privateRsa['n'] ?? null)
+                || ! is_string($privateRsa['e'] ?? null)
+                || ! is_string($publicRsa['n'] ?? null)
+                || ! is_string($publicRsa['e'] ?? null)
+                || ! hash_equals($privateRsa['n'], $publicRsa['n'])
+                || ! hash_equals($privateRsa['e'], $publicRsa['e'])) {
+                throw new KeyStorageException;
+            }
+
+            return $privateKey;
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
+        }
+    }
+
+    public function publicKey(string $kid): OpenSSLAsymmetricKey
+    {
+        try {
+            return $this->publicKeyFromPem($this->readRecord($kid)['public_key']);
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
+        }
+    }
+
+    /** @return PublicJwk */
+    public function publicJwk(string $kid): array
+    {
+        try {
+            $record = $this->readRecord($kid);
+            $details = openssl_pkey_get_details($this->publicKeyFromPem($record['public_key']));
+
+            if (! is_array($details)) {
+                throw new KeyStorageException;
+            }
+
+            $rsa = $details['rsa'] ?? null;
+
+            if (! is_array($rsa) || ! is_string($rsa['n'] ?? null) || ! is_string($rsa['e'] ?? null)) {
+                throw new KeyStorageException;
+            }
+
+            return [
+                'kty' => 'RSA',
+                'n' => $this->base64UrlEncode($rsa['n']),
+                'e' => $this->base64UrlEncode($rsa['e']),
+                'kid' => $record['kid'],
+                'use' => 'sig',
+                'alg' => 'RS256',
+            ];
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
+        }
+    }
+
+    /** @return array{keys: list<PublicJwk>} */
+    public function jwks(): array
+    {
+        try {
+            $this->ensureDirectory();
+            $paths = glob($this->directory.'/*.json');
+
+            if ($paths === false) {
+                throw new KeyStorageException;
+            }
+
+            sort($paths, SORT_STRING);
+            $keys = [];
+
+            foreach ($paths as $path) {
+                $kid = basename($path, '.json');
+
+                if (preg_match(self::KID_PATTERN, $kid) === 1) {
+                    $keys[] = $this->publicJwk($kid);
+                }
+            }
+
+            return ['keys' => $keys];
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
+        }
+    }
+
+    private function generateRsaKey(): OpenSSLAsymmetricKey
+    {
+        $privateKey = openssl_pkey_new([
+            'private_key_type' => OPENSSL_KEYTYPE_RSA,
+            'private_key_bits' => $this->rsaBits,
+        ]);
+
+        if (! $privateKey instanceof OpenSSLAsymmetricKey) {
+            throw new KeyStorageException;
+        }
+
+        return $privateKey;
+    }
+
+    private function generateKeyId(): string
+    {
+        do {
+            $kid = $this->base64UrlEncode(random_bytes(16));
+        } while (file_exists($this->keyPath($kid)));
+
+        return $kid;
+    }
+
+    /** @return KeyRecord */
+    private function readRecord(string $kid): array
+    {
+        if (preg_match(self::KID_PATTERN, $kid) !== 1) {
+            throw new KeyStorageException;
+        }
+
+        $path = $this->keyPath($kid);
+
+        if (! is_file($path) || is_link($path)) {
+            throw new KeyStorageException;
+        }
+
+        clearstatcache(true, $path);
+        $size = filesize($path);
+
+        if ($size === false || $size <= 0 || $size > self::MAX_FILE_BYTES) {
+            throw new KeyStorageException;
+        }
+
+        $contents = @file_get_contents($path);
+
+        if ($contents === false) {
+            throw new KeyStorageException;
+        }
+
+        $record = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
+
+        if (! is_array($record)
+            || ($record['version'] ?? null) !== 1
+            || ($record['kid'] ?? null) !== $kid
+            || ($record['algorithm'] ?? null) !== 'RS256'
+            || ! is_string($record['private_key'] ?? null)
+            || $record['private_key'] === ''
+            || ! is_string($record['public_key'] ?? null)
+            || $record['public_key'] === ''
+            || ! is_int($record['created_at'] ?? null)
+            || $record['created_at'] <= 0
+            || ! array_key_exists('retired_at', $record)
+            || ($record['retired_at'] !== null && ! is_int($record['retired_at']))) {
+            throw new KeyStorageException;
+        }
+
+        return $record;
+    }
+
+    private function publicKeyFromPem(string $publicKeyPem): OpenSSLAsymmetricKey
+    {
+        $publicKey = openssl_pkey_get_public($publicKeyPem);
+
+        if (! $publicKey instanceof OpenSSLAsymmetricKey) {
+            throw new KeyStorageException;
+        }
+
+        $details = openssl_pkey_get_details($publicKey);
+        $bits = $details['bits'] ?? null;
+
+        if (! is_array($details)
+            || ($details['type'] ?? null) !== OPENSSL_KEYTYPE_RSA
+            || ! is_int($bits)
+            || $bits < self::MIN_RSA_BITS
+            || $bits > self::MAX_RSA_BITS) {
+            throw new KeyStorageException;
+        }
+
+        return $publicKey;
+    }
+
+    private function ensureDirectory(): void
+    {
+        if (is_link($this->directory)) {
+            throw new KeyStorageException;
+        }
+
+        if (! is_dir($this->directory) && ! @mkdir($this->directory, 0o700, true) && ! is_dir($this->directory)) {
+            throw new KeyStorageException;
+        }
+
+        if (! @chmod($this->directory, 0o700) && DIRECTORY_SEPARATOR !== '\\') {
+            throw new KeyStorageException;
+        }
+    }
+
+    private function writeAtomically(string $path, string $contents): void
+    {
+        $temporaryPath = $path.'.'.bin2hex(random_bytes(8)).'.tmp';
+        $handle = @fopen($temporaryPath, 'x+b');
+
+        if ($handle === false) {
+            throw new KeyStorageException;
+        }
+
+        try {
+            if (! @chmod($temporaryPath, 0o600) && DIRECTORY_SEPARATOR !== '\\') {
+                throw new KeyStorageException;
+            }
+
+            $offset = 0;
+            $length = strlen($contents);
+
+            while ($offset < $length) {
+                $written = fwrite($handle, substr($contents, $offset));
+
+                if ($written === false || $written === 0) {
+                    throw new KeyStorageException;
+                }
+
+                $offset += $written;
+            }
+
+            if (! fflush($handle) || ! @rename($temporaryPath, $path)) {
+                throw new KeyStorageException;
+            }
+        } catch (Throwable $exception) {
+            if (is_file($temporaryPath)) {
+                @unlink($temporaryPath);
+            }
+
+            throw $exception;
+        } finally {
+            if (is_resource($handle)) {
+                fclose($handle);
+            }
+        }
+    }
+
+    private function keyPath(string $kid): string
+    {
+        return $this->directory.'/'.$kid.'.json';
+    }
+
+    private function base64UrlEncode(string $value): string
+    {
+        return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
+    }
+}

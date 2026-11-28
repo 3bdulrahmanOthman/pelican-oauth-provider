@@ -1,0 +1,39 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PanelAuth\OAuthProvider\Tests;
+
+use PHPUnit\Framework\TestCase;
+
+final class PluginManifestTest extends TestCase
+{
+    public function test_manifest_matches_the_pelican_plugin_contract(): void
+    {
+        $pluginDirectory = dirname(__DIR__);
+        $manifestPath = $pluginDirectory.'/plugin.json';
+
+        self::assertFileExists($manifestPath);
+
+        $manifest = json_decode(
+            (string) file_get_contents($manifestPath),
+            true,
+            512,
+            JSON_THROW_ON_ERROR,
+        );
+
+        self::assertSame('oauth-provider', $manifest['id']);
+        self::assertSame('oauth-provider', basename($pluginDirectory));
+        self::assertSame('PanelAuth\\OAuthProvider', $manifest['namespace']);
+        self::assertSame('OAuthProviderPlugin', $manifest['class']);
+        self::assertSame(['admin'], $manifest['panels']);
+        self::assertSame(1, $manifest['api_version']);
+        self::assertSame('^1.0.0-rc.4', $manifest['panel_version']);
+        self::assertSame(['league/oauth2-server' => '^9.5'], $manifest['composer_packages']);
+        self::assertArrayNotHasKey('lcobucci/jwt', $manifest['composer_packages']);
+        self::assertArrayNotHasKey('meta', $manifest);
+        self::assertFileExists($pluginDirectory.'/src/OAuthProviderPlugin.php');
+        self::assertFileExists($pluginDirectory.'/src/Providers/OAuthProviderServiceProvider.php');
+        self::assertFileExists($pluginDirectory.'/config/oauth-provider.php');
+    }
+}

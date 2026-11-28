@@ -1,0 +1,19 @@
+{
+    "id": "oauth-provider",
+    "name": "OAuth Provider",
+    "author": "Abdulrahman Othman",
+    "version": "0.1.0",
+    "description": "OAuth 2.0 authorization server and OpenID Connect provider for Pelican Panel.",
+    "category": "plugin",
+    "url": "https://github.com/3bdulrahmanOthman/pelican-oauth-provider",
+    "namespace": "PanelAuth\\OAuthProvider",
+    "class": "OAuthProviderPlugin",
+    "panels": [
+        "admin"
+    ],
+    "panel_version": "^1.0.0-rc.4",
+    "api_version": 1,
+    "composer_packages": {
+        "league/oauth2-server": "^9.5"
+    }
+}
