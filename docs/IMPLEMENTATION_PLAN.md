@@ -1,0 +1,259 @@
+# Implementation Plan
+
+This document is the durable handoff for current and future development sessions. Update it whenever scope, status, or release readiness changes.
+
+## Product goal
+
+Allow a separate application to authenticate and provision users through a Pelican Panel installation using a standards-compliant OAuth 2.0 and OpenID Connect flow, without exposing unrestricted Pelican API credentials.
+
+## Verified baseline
+
+Research completed on 2026-11-28:
+
+- Latest published Pelican release found: `v1.0.0-rc.4` (2026-11-19).
+- Inspected Pelican `main` commit: `8af76db1ba6decf38187c9338861150979458958` (2026-11-26).
+- Pelican targets PHP `^8.4 || ^8.5`, Laravel `^13.43`, and Filament `^5.11`.
+- Pelican's global API middleware includes `auth:sanctum`; public OAuth routes need their own stateless route group.
+- Pelican's `User` model has an immutable UUID suitable for OIDC `sub`.
+- Pelican does not track a verified-email timestamp; the plugin must not claim an email is verified.
+- No maintained Pelican OAuth/OIDC provider extension was found. Existing relevant plugins make Pelican a client of an external identity provider.
+- `league/oauth2-server` is not bundled with Pelican; it will be declared through the supported `composer_packages` manifest field.
+- League OAuth2 Server 9.5 enforces PKCE by default for public clients only; the plugin must additionally enforce it for confidential clients.
+
+## Guiding constraints
+
+- Plugin API version `1`.
+- No Pelican core modifications.
+- Administrator-managed clients only.
+- Authorization-code and refresh-token grants only.
+- PKCE `S256`, `state`, exact redirect matching, and explicit consent are mandatory.
+- Private keys encrypted at rest; secrets and token identifiers stored only as hashes.
+- Plugin-owned migrations, models, policies, and resources.
+- Every security decision must have a test or a documented integration-test limitation.
+
+## Phase 0 — Repository and specification
+
+**Status: complete**
+
+- [x] Verify existing Pelican plugins and provider capabilities.
+- [x] Define provider/client direction and first-release scope.
+- [x] Select League OAuth2 Server and `lcobucci/jwt`.
+- [x] Document architecture, threat model, and testing strategy.
+- [x] Create public GitHub repository and contribution infrastructure.
+- [x] Add durable agent instructions in `AGENTS.md`.
+
+## Phase 1 — Plugin scaffold and pure security primitives
+
+**Status: next**
+
+### Work
+
+- [ ] Add valid `oauth-provider/plugin.json`.
+- [ ] Add `OAuthProviderPlugin`, service providers, and config file.
+- [ ] Add Composer development metadata and committed lockfile.
+- [ ] Implement `RedirectUriValidator`.
+- [ ] Implement `PkceValidator` for `S256`.
+- [ ] Implement `ScopeRegistry`.
+- [ ] Implement client ID/secret generation and constant-time verification.
+- [ ] Implement key-file primitives with encrypted private-key storage.
+
+### Acceptance criteria
+
+- Plugin ID, folder, namespace, and class name match Pelican conventions.
+- Unit tests prove exact redirect matching and rejection of fragments, userinfo, malformed URLs, control characters, and non-loopback HTTP URLs.
+- Unit tests prove PKCE challenge/verifier format and S256 verification.
+- Unit tests prove unknown scopes and client scope escalation are rejected.
+- Unit tests prove secret hashing, generation, and constant-time verification.
+- Unit tests prove encrypted key files contain no plaintext private key and JWKS exposes only public parameters.
+- `composer test`, PHP syntax checks, and `composer audit` pass.
+
+## Phase 2 — Database schema and Eloquent models
+
+**Status: pending**
+
+### Work
+
+- [ ] Add migrations for:
+  - [ ] `oauth_provider_clients`
+  - [ ] `oauth_provider_authorization_codes`
+  - [ ] `oauth_provider_access_tokens`
+  - [ ] `oauth_provider_refresh_tokens`
+- [ ] Add models with safe casts, UUID/identifier helpers, and revocation methods.
+- [ ] Add indexes for hashes, expiry, client/user relationships, and token families.
+- [ ] Add cascade behavior for deleted clients and users.
+- [ ] Add model factories or isolated test fixtures where practical.
+
+### Acceptance criteria
+
+- Migration up/down tests pass on supported database engines used by Pelican.
+- Raw secrets and raw authorization/refresh token values cannot be retrieved from the database.
+- Revocation, expiry, and family queries have supporting indexes.
+- Deleted clients and users cannot leave usable token records behind.
+
+## Phase 3 — League repositories and replay protection
+
+**Status: pending**
+
+### Work
+
+- [ ] Implement client, scope, authorization-code, access-token, and refresh-token repositories.
+- [ ] Implement plugin-owned League entity classes.
+- [ ] Add request-scoped `OAuthContext` for validated exchange metadata.
+- [ ] Implement transactional single-use authorization-code exchange.
+- [ ] Implement refresh-token rotation and family reuse detection.
+- [ ] Persist authorization-code ID, nonce, auth time, and refresh-family ID for later token issuance.
+- [ ] Revoke token families in a new transaction after replay is detected.
+
+### Acceptance criteria
+
+- Concurrent redemption of one authorization code produces at most one successful exchange.
+- Authorization-code replay fails.
+- Refresh-token replay fails and revokes the whole family.
+- A failed transaction never commits new tokens.
+- Client, user, redirect URI, PKCE, scope, expiry, and revocation checks are all enforced server-side.
+- Repository integration tests prove rollback and post-transaction revocation behavior.
+
+## Phase 4 — Signing keys and JWT services
+
+**Status: pending**
+
+### Work
+
+- [ ] Implement `JwtKeyService` with 3072-bit RSA key generation.
+- [ ] Encrypt private keys with Laravel `Crypt` before writing to disk.
+- [ ] Add active-key pointer, per-key `kid`, rotation, JWKS export, and retention pruning.
+- [ ] Implement RS256 access-token signing and validation.
+- [ ] Implement ID-token issuance for initial `openid` authorization-code exchanges only.
+- [ ] Add `OidcBearerTokenResponse` to attach `id_token` when appropriate.
+- [ ] Validate issuer, audience, algorithm, signature, time bounds, revocation, user, and client status.
+
+### Acceptance criteria
+
+- Private keys never appear in source, logs, API responses, or JWKS.
+- Rotated keys remain available for validation until their retention window expires.
+- Unknown `kid`, wrong algorithm, wrong issuer/audience, expired tokens, and revoked tokens are rejected.
+- ID tokens include `iss`, `sub`, `aud`, `exp`, `iat`, and the authorization `nonce` when present.
+- Refresh responses do not contain an ID token.
+- JWT/JWK tests pass with real generated keys.
+
+## Phase 5 — HTTP endpoints and middleware
+
+**Status: pending**
+
+### Work
+
+- [ ] Add `RouteServiceProvider` with explicit route groups.
+- [ ] Implement discovery and JWKS controllers.
+- [ ] Implement authorization and consent controllers/views.
+- [ ] Implement token, revocation, and UserInfo controllers.
+- [ ] Convert Laravel requests/responses to League PSR-7 messages.
+- [ ] Add Laravel throttles and generic OAuth error responses.
+- [ ] Add security headers and `no-store` response middleware.
+- [ ] Add disabled-state middleware returning 404.
+- [ ] Bind authorization session data to client, user, request fingerprint, and a 10-minute expiry.
+
+### Acceptance criteria
+
+- Authorization and consent require an authenticated Pelican web session and MFA.
+- Discovery/JWKS are public but never expose secrets.
+- Token/revocation/UserInfo bypass Pelican's authenticated API group but enforce protocol validation and strict throttles.
+- Consent cannot be replayed, transferred between users/clients, or used after expiry.
+- All redirects use pre-registered exact URIs.
+- Endpoint tests cover success, invalid client, invalid grant, invalid scope, invalid PKCE, expired code, revoked token, and replay.
+- Responses never contain stack traces, SQL details, raw keys, or raw token storage identifiers.
+
+## Phase 6 — Filament administration
+
+**Status: pending**
+
+### Work
+
+- [ ] Add client resource, form schema, table, and pages.
+- [ ] Register `oauthClient` custom permissions and icon.
+- [ ] Add `OAuthClientPolicy`.
+- [ ] Add one-time secret display after creation.
+- [ ] Add secret rotation action with explicit token revocation warning.
+- [ ] Add redirect URI and scope editing with server-side validation.
+
+### Acceptance criteria
+
+- Only authorized administrators can list, view, create, update, or delete clients.
+- Root administrators retain normal access.
+- Client secrets are never rendered again after creation.
+- Secret rotation invalidates tokens according to documented behavior.
+- Filament tests verify authorization, validation, and secret visibility rules.
+
+## Phase 7 — Commands, scheduling, and maintenance
+
+**Status: pending**
+
+### Work
+
+- [ ] Add `oauth-provider:keys` command.
+- [ ] Add `oauth-provider:prune` command.
+- [ ] Schedule daily pruning without overlapping.
+- [ ] Document key generation and rotation runbooks.
+
+### Acceptance criteria
+
+- Commands never print private keys or secrets.
+- Pruning cannot delete the active signing key or keys still needed for unexpired tokens.
+- Re-running commands is safe.
+- Scheduling does not create overlapping pruning processes.
+
+## Phase 8 — Integration and security verification
+
+**Status: pending**
+
+### Work
+
+- [ ] Run full endpoint tests inside a PHP 8.4+ Pelican installation.
+- [ ] Verify plugin install/update/uninstall and migration behavior.
+- [ ] Verify Filament resource and permissions with real roles.
+- [ ] Verify MFA and guest redirect behavior.
+- [ ] Verify OIDC discovery/JWKS/UserInfo with an independent client.
+- [ ] Exercise code exchange, refresh rotation, reuse detection, and revocation end to end.
+- [ ] Run Composer audit, Pint, PHPStan/Larastan where configured, and secret scanning.
+- [ ] Complete an independent security review of the final diff.
+
+### Acceptance criteria
+
+- No unmitigated high/critical dependency or application findings.
+- Unit and integration results are recorded separately.
+- External validation uses standard OAuth/OIDC behavior rather than only plugin-specific tests.
+- Any remaining limitations are explicit and documented.
+
+## Phase 9 — Release
+
+**Status: pending**
+
+### Work
+
+- [ ] Remove runtime `meta` from `plugin.json`.
+- [ ] Confirm manifest/package compatibility.
+- [ ] Add installation and upgrade documentation.
+- [ ] Add changelog and release checklist.
+- [ ] Tag a semantic version only after maintainer approval.
+- [ ] Publish a Pelican Hub package and update manifest if requested.
+
+### Acceptance criteria
+
+- Installable package contains no secrets, vendor dependencies, research data, or local environment files.
+- Release assets match the tested source.
+- Security contact, supported versions, and breaking-change notes are published.
+
+## Definition of done
+
+A feature is done only when:
+
+- [ ] Its implementation matches the documented scope.
+- [ ] Relevant unit/integration tests exist and pass.
+- [ ] Inputs and authorization are validated server-side.
+- [ ] Sensitive values are not logged or stored in plaintext.
+- [ ] Error responses reveal no internal details.
+- [ ] Documentation and this plan reflect the change.
+- [ ] Verification limits are reported honestly.
+
+## Next session starting point
+
+Start with **Phase 1**. Create failing unit tests for redirect validation, PKCE, scopes, and client secrets before implementing those classes. Keep the plugin disabled and out of production until Phases 1–8 are complete.

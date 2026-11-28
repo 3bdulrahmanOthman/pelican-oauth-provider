@@ -1,0 +1,41 @@
+# Environment and local configuration
+.env
+.env.*
+!.env.example
+*.local
+
+# Composer dependencies and caches
+/vendor/
+/oauth-provider/vendor/
+/composer.lock.tmp
+/.composer/
+
+# Local research and generated packages
+/.oauth-research/
+/dist/
+/build/
+*.zip
+
+# PHPUnit and static analysis caches
+.phpunit.cache/
+.phpunit.result.cache
+.phpstan/cache/
+/phpstan.neon.tmp
+
+# IDE and operating-system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# OAuth runtime secrets and signing keys
+*.pem
+*.key
+/storage/oauth-provider/
+/oauth-provider/storage/
+/.oauth-provider-keys/
+
+# Logs
+*.log

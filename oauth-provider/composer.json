@@ -1,0 +1,59 @@
+{
+    "name": "panelauth/pelican-oauth-provider",
+    "description": "Secure OAuth 2.0 and OpenID Connect provider plugin for Pelican Panel",
+    "type": "library",
+    "license": "MIT",
+    "homepage": "https://github.com/3bdulrahmanOthman/pelican-oauth-provider",
+    "keywords": [
+        "pelican",
+        "pelican-panel",
+        "oauth2",
+        "openid-connect",
+        "oidc",
+        "laravel",
+        "filament"
+    ],
+    "authors": [
+        {
+            "name": "Abdulrahman Othman",
+            "homepage": "https://github.com/3bdulrahmanOthman"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/3bdulrahmanOthman/pelican-oauth-provider/issues",
+        "source": "https://github.com/3bdulrahmanOthman/pelican-oauth-provider"
+    },
+    "require": {
+        "php": "^8.2",
+        "league/oauth2-server": "^9.5",
+        "lcobucci/jwt": "^5.6"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.20",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "PanelAuth\\OAuthProvider\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "PanelAuth\\OAuthProvider\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "@php phpunit",
+        "lint": "@php vendor/bin/pint --test",
+        "analyse": "@php vendor/bin/phpstan analyse --memory-limit=512M"
+    },
+    "config": {
+        "allow-plugins": {},
+        "optimize-autoloader": true,
+        "preferred-install": "dist",
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

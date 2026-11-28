@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/3bdulrahmanOthman/pelican-oauth-provider/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue.
+  - name: Implementation plan
+    url: https://github.com/3bdulrahmanOthman/pelican-oauth-provider/blob/main/docs/IMPLEMENTATION_PLAN.md
+    about: Check planned work before requesting a feature.
