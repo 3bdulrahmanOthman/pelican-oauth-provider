@@ -9,6 +9,11 @@ A security-focused, open-source Pelican Panel plugin that turns a Pelican instal
 
 The goal is to let another application authenticate and provision users through Pelican without giving that application unrestricted access to the Pelican API.
 
+<div align="center">
+  <img src="docs/assets/oauth-provider-hero.png" alt="Pelican OAuth Provider concept illustration" width="100%">
+  <p><em>Concept illustration; not a screenshot of the implemented plugin.</em></p>
+</div>
+
 > **Project status:** This repository is in the planning and implementation phase. It is not ready for production installation yet. Follow the [implementation plan](docs/IMPLEMENTATION_PLAN.md) and open issues before relying on any code.
 
 ## Why this project exists
