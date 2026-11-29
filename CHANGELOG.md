@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Pelican plugin scaffold with manifest, service provider, configuration, and disabled-by-default behavior.
 - Redirect URI, PKCE `S256`, scope, and OAuth client-secret security primitives with unit coverage.
 - Encrypted signing-key file storage with atomic writes, strict RSA validation, and public-only JWKS export.
+- OAuth client, authorization-code, access-token, and refresh-token migrations and Eloquent models with SHA-256 hash-on-write, persisted-hash validation, lifecycle scopes, atomic revocation, case-sensitive MySQL/MariaDB client IDs, relationships, cascades, isolated SQLite coverage, and live Pelican/PostgreSQL/MySQL/MariaDB verification.
 
 ### Planned
 

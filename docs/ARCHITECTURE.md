@@ -139,6 +139,12 @@ Stores opaque-token metadata, never the raw token:
 - Expiry and revocation state.
 - Rotation timestamps.
 
+Models accept raw credentials only through virtual input attributes that immediately replace them with lowercase SHA-256 digests; save-time validation rejects malformed persisted hash columns, and neither raw inputs nor hashes enter Eloquent serialization. Client IDs use `utf8mb4_bin` on MySQL and MariaDB so case variants remain distinct; other drivers keep their native collation behavior. Revocation uses a conditional update so concurrent or stale instances cannot move the original revocation timestamp.
+
+Client and user foreign keys cascade to all plugin-owned credentials; the authorization-code link on access tokens uses `nullOnDelete` so pruning a code does not remove issued tokens. Access and refresh tokens receive distinct refresh-family UUIDs by default, and standalone lifecycle indexes support revocation, consumption, and rotation queries.
+
+Model `usable` scopes evaluate only the credential's own expiry and lifecycle state. Repositories must separately validate the client, user, redirect URI, scopes, and other protocol constraints before accepting a credential.
+
 ## Signing-key storage
 
 Key material lives in a protected plugin storage directory outside source control.

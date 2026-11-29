@@ -77,26 +77,38 @@ Research completed on 2026-11-28:
 
 ## Phase 2 — Database schema and Eloquent models
 
-**Status: next**
+**Status: complete**
 
 ### Work
 
-- [ ] Add migrations for:
-  - [ ] `oauth_provider_clients`
-  - [ ] `oauth_provider_authorization_codes`
-  - [ ] `oauth_provider_access_tokens`
-  - [ ] `oauth_provider_refresh_tokens`
-- [ ] Add models with safe casts, UUID/identifier helpers, and revocation methods.
-- [ ] Add indexes for hashes, expiry, client/user relationships, and token families.
-- [ ] Add cascade behavior for deleted clients and users.
-- [ ] Add model factories or isolated test fixtures where practical.
+- [x] Add migrations for:
+  - [x] `oauth_provider_clients`
+  - [x] `oauth_provider_authorization_codes`
+  - [x] `oauth_provider_access_tokens`
+  - [x] `oauth_provider_refresh_tokens`
+- [x] Add models with safe fillable attributes, hash-on-write credential handling, safe casts, UUID/identifier helpers, and atomic revocation methods.
+- [x] Add indexes for hashes, expiry, revocation/consumption/rotation state, client/user relationships, and token families.
+- [x] Add cascade behavior for deleted clients and users.
+- [x] Add model factories or isolated test fixtures where practical.
 
 ### Acceptance criteria
 
-- Migration up/down tests pass on supported database engines used by Pelican.
-- Raw secrets and raw authorization/refresh token values cannot be retrieved from the database.
-- Revocation, expiry, and family queries have supporting indexes.
-- Deleted clients and users cannot leave usable token records behind.
+- [x] Migration up/down tests pass on supported database engines used by Pelican.
+- [x] Raw secrets and raw authorization/refresh token values cannot be retrieved from the database.
+- [x] Revocation, expiry, and family queries have supporting indexes.
+- [x] Deleted clients and users cannot leave usable token records behind.
+
+### Verification (2026-11-29)
+
+- Four ordered migrations and four Eloquent models are implemented.
+- Isolated SQLite verification passes: 11 schema tests / 101 assertions and 49 model tests / 329 assertions.
+- Full local suite: 175 tests / 603 assertions / 1 skipped Windows-only POSIX permission assertion.
+- Independent re-review confirmed the six prior findings are resolved; its ordinary-index assertion weakness is fixed and regression-covered.
+- Follow-up review hardening now rejects omitted, null, empty, short, long, and malformed confidential-client secrets while still permitting null secrets for public clients.
+- Live Pelican verification passes on Pelican `1.0.0-rc.4`, Laravel `13.43.0`, PHP `8.5.13`, and PostgreSQL `16.15`. Real plugin install, enable, uninstall, and reinstall lifecycles discover and run all four migrations; uninstall removes only the OAuth tables.
+- Live migration up/down, exact schema/index, hash-only persistence, serialization, case-sensitive client-ID, relationship, cascade, malformed-hash, and revocation checks pass on PostgreSQL and isolated MySQL `8.4.13` / MariaDB `11.4.14` databases. PostgreSQL also exercises the real `App\Models\User`; a two-connection probe confirms atomic first-revocation timestamps.
+- Pint, PHP syntax checks, strict Composer validation, locked dependency audit, and the configured max-level PHPStan scope pass.
+- Still outside Phase 2: Filament resources and permissions, HTTP middleware/routes, consent/session/MFA behavior, League repository concurrency and replay handling, and end-to-end OAuth/OIDC exchanges. A green schema/model phase does not imply those later controls are implemented.
 
 ## Phase 3 — League repositories and replay protection
 
@@ -264,4 +276,4 @@ A feature is done only when:
 
 ## Next session starting point
 
-Start with **Phase 1**. Create failing unit tests for redirect validation, PKCE, scopes, and client secrets before implementing those classes. Keep the plugin disabled and out of production until Phases 1–8 are complete.
+Phase 2 implementation and acceptance verification are complete. After its pull request passes CI and is merged, create a new isolated Phase 3 worktree and begin with failing repository and replay-protection tests; do not infer transactional behavior from the Phase 2 model helpers.
