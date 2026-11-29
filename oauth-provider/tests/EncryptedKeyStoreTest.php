@@ -225,6 +225,81 @@ final class EncryptedKeyStoreTest extends TestCase
         ];
     }
 
+    public function test_it_rejects_a_symlinked_key_directory(): void
+    {
+        $target = $this->directory.'-target';
+        $link = $this->directory.'-link';
+        self::assertTrue(mkdir($target));
+
+        try {
+            if (! @symlink($target, $link)) {
+                self::markTestSkipped('Directory symlink creation is unavailable on this platform.');
+            }
+
+            $store = new EncryptedKeyStore($link, new AuthenticatedTestKeyEncryptor, 2048);
+
+            $this->expectException(KeyStorageException::class);
+
+            $store->create();
+        } finally {
+            if (is_link($link)) {
+                unlink($link);
+            }
+
+            if (is_dir($target)) {
+                rmdir($target);
+            }
+        }
+    }
+
+    public function test_it_rejects_a_symlinked_key_record(): void
+    {
+        $kid = $this->store->create();
+        $path = $this->directory.'/'.$kid.'.json';
+        $externalPath = $this->directory.'-record.json';
+        self::assertTrue(rename($path, $externalPath));
+
+        try {
+            if (! @symlink($externalPath, $path)) {
+                self::markTestSkipped('File symlink creation is unavailable on this platform.');
+            }
+
+            $this->expectException(KeyStorageException::class);
+
+            $this->store->publicJwk($kid);
+        } finally {
+            if (is_link($path)) {
+                unlink($path);
+            }
+
+            if (is_file($externalPath)) {
+                rename($externalPath, $path);
+            }
+        }
+    }
+
+    public function test_it_rejects_a_dangling_active_pointer_symlink(): void
+    {
+        $this->store->create();
+        $path = $this->directory.'/active.json';
+        $target = $this->directory.'-missing.json';
+        self::assertFileDoesNotExist($target);
+
+        try {
+            if (! @symlink($target, $path)) {
+                self::markTestSkipped('File symlink creation is unavailable on this platform.');
+            }
+
+            $this->expectException(KeyStorageException::class);
+
+            $this->store->activeKeyId();
+        } finally {
+            if (is_link($path)) {
+                unlink($path);
+            }
+        }
+    }
+
     public function test_it_uses_restrictive_permissions_on_posix(): void
     {
         if (DIRECTORY_SEPARATOR === '\\') {

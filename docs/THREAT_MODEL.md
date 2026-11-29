@@ -77,9 +77,22 @@ All three credential inserts use nested transactions when necessary, creating sa
 
 If replay is detected, throw the protocol exception and record pending family/code revocation in request-scoped context. Apply that revocation in a new transaction after the failed exchange has unwound. Resolve and deduplicate affected families, including code-linked families recovered from durable access-token rows when an anchor is missing; sort their UUIDs; and lock every existing anchor before revoking the family and its tokens. Missing anchors fail closed for normal refresh operations but do not prevent revocation of orphaned token rows during replay handling. If cleanup fails, rethrow the original protocol exception and log only the cleanup exception class.
 
+## Phase 4 verification status
+
+Verified on 2026-11-29 and reverified on 2026-11-30 with real generated keys and a temporary Pelican PHP 8.5 harness:
+
+- Private keys are encrypted before persistence; malformed records and symlinked key storage fail closed; JWKS contains only public parameters.
+- RS256 validation rejects forged, misbound, expired, unknown, and revoked tokens with generic public errors.
+- Rotation retains the previous key, preserves each issued token's key/signature pairing, reconciles interrupted rotations without ambiguous key selection, serializes JWKS export with pruning, and prunes only retired keys after the configured retention window without deleting the active key.
+- Initial `openid` code exchanges include the expected ID-token claims; refresh responses omit ID tokens and sensitive responses use `no-store`.
+- All 13 protocol/key checks passed again on PostgreSQL 16.15, MySQL 8.4.13, and MariaDB 11.4.14, including cross-process key decryption and Linux filesystem permissions. The full 352-test suite also passed in the Pelican Linux/PHP 8.5.13 image with no skips.
+
+This evidence does not verify HTTP middleware, browser session/CSRF/MFA and consent flows, Filament authorization, discovery/UserInfo endpoints, production key operations, or final release security. The independent Phase 4 review returned **With fixes**; interrupted-rotation reconciliation, JWKS locking, cryptographic and malformed-input regressions, and refresh-family ownership checks have been remediated. A fresh re-review returned **Approve** with no Critical or Important findings and one Minor dangling active-pointer symlink finding, which is now fixed and regression-tested. A fresh independent review of that final delta returned **Approve** with no outstanding blocker; its non-blocking test-breakdown wording was clarified.
+
 ## Residual risks
 
 - A fully compromised Pelican host can decrypt keys and impersonate users.
+- Power loss or storage failure can lose the latest key or pointer update because atomic writes are not currently `fsync`-durable; ambiguous recovery fails closed, and deployments needing stronger guarantees require storage-level durability, backups, and recovery testing.
 - A malicious administrator can register a client or change its configuration.
 - Browsers or clients can leak tokens after the provider has issued them.
 - Pelican currently lacks a trustworthy verified-email state.
@@ -94,7 +107,7 @@ Before release:
 - [ ] Run abuse-case tests for every row above.
 - [ ] Review all routes for correct middleware and response caching.
 - [ ] Inspect database schema and logs for sensitive plaintext.
-- [ ] Inspect key files and JWKS for private-key leakage.
-- [ ] Test concurrency and replay behavior on the supported database.
+- [x] Inspect key files and JWKS for private-key leakage.
+- [x] Test concurrency and replay behavior on the supported database.
 - [ ] Run dependency audit and secret scanning.
 - [ ] Complete an independent review focused on authentication and authorization boundaries.

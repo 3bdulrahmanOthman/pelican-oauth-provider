@@ -32,7 +32,7 @@ final class AuthorizationCodeExchangeTest extends LeagueServerTestCase
         self::assertSame('Bearer', $payload['token_type']);
         self::assertIsString($payload['access_token']);
         self::assertIsString($payload['refresh_token']);
-        self::assertArrayNotHasKey('id_token', $payload);
+        self::assertIsString($payload['id_token']);
 
         $authorizationCode = AuthorizationCode::query()->sole();
         self::assertTrue($authorizationCode->isConsumed());
@@ -48,6 +48,27 @@ final class AuthorizationCodeExchangeTest extends LeagueServerTestCase
         self::assertNotNull($accessToken->authenticated_at);
         self::assertFalse($accessToken->isRevoked());
         self::assertTrue($refreshToken->isUsable());
+    }
+
+    public function test_grant_tokens_use_the_active_key_after_server_construction(): void
+    {
+        $client = $this->makeClient();
+        $userId = $this->insertUser();
+        $userUuid = User::query()->findOrFail($userId)->uuid;
+        $initialKid = $this->keyService->activeKey()->kid;
+        $initialCode = $this->issueAuthorizationCode($client, $userUuid);
+        $initialResponse = $this->respondToTokenRequest($this->authorizationCodeTokenRequest($client, $initialCode));
+        $initialPayload = $this->responsePayload($initialResponse);
+        self::assertIsString($initialPayload['access_token']);
+        $this->assertAccessTokenSignature($initialPayload['access_token'], $initialKid);
+
+        $rotatedKid = $this->keyService->rotate();
+        $rotatedCode = $this->issueAuthorizationCode($client, $userUuid);
+        $rotatedResponse = $this->respondToTokenRequest($this->authorizationCodeTokenRequest($client, $rotatedCode));
+        $rotatedPayload = $this->responsePayload($rotatedResponse);
+        self::assertIsString($rotatedPayload['access_token']);
+        $this->assertAccessTokenSignature($rotatedPayload['access_token'], $rotatedKid);
+        $this->assertAccessTokenSignature($initialPayload['access_token'], $initialKid);
     }
 
     public function test_code_replay_fails_and_revokes_the_issued_token_family(): void

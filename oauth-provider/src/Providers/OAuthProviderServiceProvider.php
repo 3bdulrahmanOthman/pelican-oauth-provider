@@ -19,7 +19,10 @@ use PanelAuth\OAuthProvider\Repositories\AuthCodeRepository;
 use PanelAuth\OAuthProvider\Repositories\ClientRepository;
 use PanelAuth\OAuthProvider\Repositories\RefreshTokenRepository;
 use PanelAuth\OAuthProvider\Repositories\ScopeRepository;
+use PanelAuth\OAuthProvider\ResponseTypes\OidcBearerTokenResponse;
 use PanelAuth\OAuthProvider\Services\EncryptedKeyStore;
+use PanelAuth\OAuthProvider\Services\JwtKeyService;
+use PanelAuth\OAuthProvider\Services\JwtTokenService;
 use PanelAuth\OAuthProvider\Services\OAuthClientSecret;
 use PanelAuth\OAuthProvider\Services\OAuthContext;
 use PanelAuth\OAuthProvider\Services\OAuthTokenExchange;
@@ -61,6 +64,36 @@ final class OAuthProviderServiceProvider extends ServiceProvider
                 $app->make(OAuthContext::class),
                 $issuer,
                 $app->make(TokenFamilyService::class),
+                $app->make(JwtKeyService::class),
+            );
+        });
+
+        $this->app->singleton(JwtKeyService::class, function (Container $app): JwtKeyService {
+            $retentionSeconds = data_get(
+                $app->make('config'),
+                'oauth-provider.signing_keys.retention_seconds',
+                7200,
+            );
+
+            if (! is_int($retentionSeconds)) {
+                throw new InvalidArgumentException('The OAuth provider signing key retention configuration is invalid.');
+            }
+
+            return new JwtKeyService($app->make(EncryptedKeyStore::class), $retentionSeconds);
+        });
+        $this->app->bind(JwtTokenService::class, function (Container $app): JwtTokenService {
+            $issuer = data_get($app->make('config'), 'oauth-provider.issuer');
+
+            if (! is_string($issuer) || $issuer === '') {
+                throw new InvalidArgumentException('The OAuth provider issuer must be a non-empty string.');
+            }
+
+            return new JwtTokenService($issuer, $app->make(JwtKeyService::class));
+        });
+        $this->app->bind(OidcBearerTokenResponse::class, function (Container $app): OidcBearerTokenResponse {
+            return new OidcBearerTokenResponse(
+                $app->make(OAuthContext::class),
+                $app->make(JwtTokenService::class),
             );
         });
 

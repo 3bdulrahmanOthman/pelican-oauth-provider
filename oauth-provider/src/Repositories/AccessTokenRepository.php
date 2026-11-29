@@ -8,6 +8,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use League\OAuth2\Server\CryptKey;
 use League\OAuth2\Server\Entities\AccessTokenEntityInterface;
 use League\OAuth2\Server\Entities\ClientEntityInterface;
 use League\OAuth2\Server\Entities\ScopeEntityInterface;
@@ -15,8 +16,10 @@ use League\OAuth2\Server\Exception\UniqueTokenIdentifierConstraintViolationExcep
 use League\OAuth2\Server\Repositories\AccessTokenRepositoryInterface;
 use LogicException;
 use PanelAuth\OAuthProvider\Entities\AccessTokenEntity;
+use PanelAuth\OAuthProvider\Exceptions\KeyStorageException;
 use PanelAuth\OAuthProvider\Models\AccessToken;
 use PanelAuth\OAuthProvider\Models\OAuthClient;
+use PanelAuth\OAuthProvider\Services\JwtKeyService;
 use PanelAuth\OAuthProvider\Services\OAuthContext;
 use PanelAuth\OAuthProvider\Services\TokenFamilyService;
 
@@ -26,6 +29,7 @@ final class AccessTokenRepository implements AccessTokenRepositoryInterface
         private readonly OAuthContext $context,
         private readonly string $issuer,
         private readonly TokenFamilyService $tokenFamilies,
+        private readonly JwtKeyService $keyService,
     ) {}
 
     public function getNewToken(
@@ -33,7 +37,16 @@ final class AccessTokenRepository implements AccessTokenRepositoryInterface
         array $scopes,
         ?string $userIdentifier = null,
     ): AccessTokenEntityInterface {
-        $accessToken = new AccessTokenEntity($this->issuer);
+        $key = $this->keyService->activeKey();
+
+        if (! openssl_pkey_export($key->privateKey, $privateKeyPem)
+            || ! is_string($privateKeyPem)
+            || $privateKeyPem === '') {
+            throw new KeyStorageException;
+        }
+
+        $accessToken = new AccessTokenEntity($this->issuer, $key->kid);
+        $accessToken->setPrivateKey(new CryptKey($privateKeyPem, null, false));
         $accessToken->setClient($clientEntity);
 
         if ($userIdentifier !== null) {

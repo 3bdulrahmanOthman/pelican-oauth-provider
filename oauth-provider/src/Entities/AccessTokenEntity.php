@@ -70,6 +70,11 @@ final class AccessTokenEntity implements AccessTokenEntityInterface
 
     public function setPrivateKey(CryptKeyInterface $privateKey): void
     {
+        // League reapplies its startup key after repository creation; the per-token snapshot must win.
+        if ($this->privateKey !== null) {
+            return;
+        }
+
         $this->privateKey = $privateKey;
     }
 
