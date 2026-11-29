@@ -34,7 +34,7 @@ final class ScopeRegistry
 
     /**
      * @param  list<mixed>  $requestedScopes
-     * @param  list<mixed>  $allowedScopes
+     * @param  array<mixed>  $allowedScopes
      */
     public function assertRequestedScopesAllowed(array $requestedScopes, array $allowedScopes): void
     {
@@ -53,7 +53,7 @@ final class ScopeRegistry
     }
 
     /**
-     * @param  list<mixed>  $scopes
+     * @param  array<mixed>  $scopes
      * @return list<string>
      */
     private function normalizeScopeList(array $scopes): array

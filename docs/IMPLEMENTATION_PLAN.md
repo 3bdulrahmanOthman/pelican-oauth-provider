@@ -112,26 +112,39 @@ Research completed on 2026-11-28:
 
 ## Phase 3 — League repositories and replay protection
 
-**Status: pending**
+**Status: implementation, acceptance verification, and independent review complete**
 
 ### Work
 
-- [ ] Implement client, scope, authorization-code, access-token, and refresh-token repositories.
-- [ ] Implement plugin-owned League entity classes.
-- [ ] Add request-scoped `OAuthContext` for validated exchange metadata.
-- [ ] Implement transactional single-use authorization-code exchange.
-- [ ] Implement refresh-token rotation and family reuse detection.
-- [ ] Persist authorization-code ID, nonce, auth time, and refresh-family ID for later token issuance.
-- [ ] Revoke token families in a new transaction after replay is detected.
+- [x] Implement client, scope, authorization-code, access-token, and refresh-token repositories.
+- [x] Implement plugin-owned League entity classes.
+- [x] Add request-scoped `OAuthContext` for validated exchange metadata.
+- [x] Implement transactional single-use authorization-code exchange.
+- [x] Implement refresh-token rotation and family reuse detection.
+- [x] Persist authorization-code ID, nonce, auth time, and refresh-family ID for later token issuance.
+- [x] Add a durable token-family anchor and serialize family revocation with descendant rotation.
+- [x] Revoke token families in a new transaction after replay is detected, including replay of expired credentials.
+- [x] Enforce stored redirect policy, exact loopback matching, mandatory PKCE/state, and thirty-calendar-day refresh lifetimes.
 
 ### Acceptance criteria
 
-- Concurrent redemption of one authorization code produces at most one successful exchange.
-- Authorization-code replay fails.
-- Refresh-token replay fails and revokes the whole family.
-- A failed transaction never commits new tokens.
-- Client, user, redirect URI, PKCE, scope, expiry, and revocation checks are all enforced server-side.
-- Repository integration tests prove rollback and post-transaction revocation behavior.
+- [x] Concurrent redemption of one authorization code produces at most one successful exchange.
+- [x] Authorization-code replay fails.
+- [x] Refresh-token replay fails and revokes the whole family.
+- [x] A failed transaction never commits new tokens.
+- [x] Client, user, redirect URI, PKCE, scope, expiry, and revocation checks are all enforced server-side.
+- [x] Repository integration tests prove rollback and post-transaction revocation behavior.
+
+### Verification (2026-11-29)
+
+- Standalone PHP 8.2 suite: 291 tests, 1,614 assertions, and one expected Windows-only POSIX permission skip.
+- Pint, maximum-level PHPStan over the configured 28-file scope, strict Composer validation, locked dependency audit, PHP syntax checks, and `git diff --check` pass.
+- A temporary bootstrapped harness inside the authorized Pelican PHP 8.5 image exercised the real League 9.5 grants and repositories on PostgreSQL 16.15, MySQL 8.4.13, and MariaDB 11.4.14.
+- All nine live checks passed on each engine: concurrent code single use, collision retry without aborting the outer transaction, code-replay family revocation, concurrent refresh single use, refresh-replay family revocation, code-exchange rollback, refresh-exchange rollback, replay-revocation/descendant-rotation serialization, and RS256 access-token signature/issuer/scope behavior.
+- The strengthened race proves the descendant reaches the contested family lock while replay revocation is paused, then receives `invalid_grant` after release on every engine.
+- Review remediation added stored redirect policy validation, exact port matching for loopback redirects, explicit loopback HTTP opt-in, `P30D` refresh lifetimes, canonical S256 challenge rejection before consent, expired-credential replay handling, family anchors/locks, fail-closed family invariants, code-linked orphan-family recovery, original-exception preservation during cleanup failures, nested savepoints for all three credential inserts, and public-client redirect/PKCE proof validation before durable replay preflight.
+- The live harness is local research tooling and is not committed. Its results do not prove HTTP routes, consent/session/MFA behavior, Filament administration, JWT key rotation, or end-to-end OIDC behavior; those remain later phases.
+- A fresh independent re-review returned **Approve** with no findings or blockers. A targeted independent check of the final canonical-S256 and client-cascade delta also approved the change and verified mutation-sensitive regressions.
 
 ## Phase 4 — Signing keys and JWT services
 
@@ -276,4 +289,4 @@ A feature is done only when:
 
 ## Next session starting point
 
-Phase 2 implementation and acceptance verification are complete. After its pull request passes CI and is merged, create a new isolated Phase 3 worktree and begin with failing repository and replay-protection tests; do not infer transactional behavior from the Phase 2 model helpers.
+Phase 3 implementation, acceptance verification, and independent review are complete with no blockers. Deliver the verified change by committing, pushing, opening a PR, waiting for CI, and merging only after checks pass. After merge, create a new isolated Phase 4 worktree for signing keys and JWT services; do not infer those capabilities from Phase 3 repository verification.

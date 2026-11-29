@@ -56,5 +56,6 @@ Maintainers aim to acknowledge a private report within 48 hours and provide an i
 - Restrict filesystem permissions on plugin key storage.
 - Keep Pelican, the plugin, PHP, and Composer dependencies updated.
 - Register only redirect URIs controlled by trusted client applications.
+- Keep `OAUTH_PROVIDER_ALLOW_LOOPBACK_HTTP=false` in production; enable it only for local loopback development registrations.
 - Rotate a client secret immediately if it may have been exposed.
 - Do not enable debug mode on a production issuer.

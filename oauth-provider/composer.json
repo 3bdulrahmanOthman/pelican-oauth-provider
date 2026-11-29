@@ -32,6 +32,7 @@
         "illuminate/database": "^12.0",
         "illuminate/events": "^12.0",
         "laravel/pint": "^1.20",
+        "nyholm/psr7": "^1.8",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^11.5",
         "ramsey/uuid": "^4.7"
@@ -49,7 +50,7 @@
     "scripts": {
         "test": "@php phpunit",
         "lint": "@php vendor/bin/pint --test",
-        "analyse": "@php vendor/bin/phpstan analyse --level=max --memory-limit=512M src/Services src/Contracts src/Exceptions"
+        "analyse": "@php vendor/bin/phpstan analyse --level=max --memory-limit=512M src/Entities src/Repositories src/Grant src/Providers src/Services src/Contracts src/Exceptions"
     },
     "config": {
         "allow-plugins": {},
