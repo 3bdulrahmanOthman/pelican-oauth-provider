@@ -49,7 +49,7 @@ The first release supports only these scopes:
 - Plugin entities implement League interfaces.
 - Secure authorization-code and refresh-token grants preflight durable replay state before League's encrypted-payload expiry checks. Authorization-code redemption first validates confidential-client authentication when applicable, payload/client binding, exact redirect binding, and mandatory S256 proof, so an unauthenticated public-client replay cannot revoke a family without valid proof. Both grants enforce `state`/S256 as applicable and use exact string redirect matching rather than League's loopback-port relaxation.
 - Refresh tokens expire after thirty calendar days (`P30D`), not League's default one-month interval.
-- The bearer response and JWT services remain Phase 4 work.
+- `OidcBearerTokenResponse` adds a five-minute ID token only for validated initial authorization-code context containing `openid`. Refresh responses omit it, and sensitive responses use `Cache-Control: no-store`.
 - Laravel request/response conversion with parsed form bodies remains Phase 5 work.
 
 ### Request-scoped exchange state
@@ -79,7 +79,7 @@ The context prevents token persistence from relying on request parameters that L
 
 ## Token exchange flow
 
-- Phase 3 persists the metadata required for access tokens; RS256 signing and key services remain Phase 4 work.
+- Phase 4 persists the metadata required for access tokens and issues RS256 JWTs through `JwtTokenService`. Validation checks the key ID, algorithm, signature, issuer, audience, time bounds, required claims, token existence/revocation, client and user binding, family state, and scopes.
 - Refresh tokens are opaque and rotate on every use.
 - A successful refresh revokes the previous access and refresh token.
 - Reuse of a revoked refresh token revokes the complete token family.
@@ -171,7 +171,9 @@ On exchange failure, pending revocations are applied after the outer transaction
 
 ## Signing-key storage
 
-Key material lives in a protected plugin storage directory outside source control.
+Key material lives in a protected plugin storage directory outside source control. `EncryptedKeyStore` generates RSA keys, defaults to 3072 bits, encrypts private keys with Laravel `Crypt`, and writes key records and the active pointer atomically. `JwtKeyService` serializes bootstrap, rotation, pruning, and JWKS export with an exclusive lock.
+
+Atomic replacement prevents readers from observing partially written JSON, but it is not a power-loss durability guarantee: PHP buffers are flushed before a same-filesystem rename, while file and directory `fsync` are not currently guaranteed. A host crash or storage failure can therefore lose the latest update. Deployments that require power-loss durability need storage-level guarantees, protected backups, and recovery testing; ambiguous key recovery fails closed.
 
 Each key file contains:
 
@@ -180,7 +182,11 @@ Each key file contains:
 - Creation time.
 - Retirement time when rotated.
 
-An active-key pointer selects the signing key. JWKS contains only public RSA parameters, `kid`, `use=sig`, and `alg=RS256`. Retired keys remain available until unexpired tokens can no longer require them.
+The active pointer contains only the key ID and update time. Rotation creates and activates a new key before retiring the previous one. If a crash interrupts that sequence and the pointer exists, reconciliation retires every other unretired key as an orphan. If the pointer is missing, exactly one unretired key is recovered; no unretired keys triggers normal bootstrap, while multiple indistinguishable candidates fail closed. Pruning performs the same reconciliation before applying retention. Malformed records or storage failures fail closed.
+
+JWKS contains only public RSA parameters, `kid`, `use=sig`, and `alg=RS256`. Retired keys remain available until the retention window expires; the default is 7200 seconds and the minimum is 3660 seconds, covering the one-hour access-token lifetime plus clock skew. Pruning never removes the active key, and JWKS enumeration shares the pruning lock so concurrent deletion cannot make an export fail midway.
+
+`AccessTokenRepository` selects the active key when constructing each token entity. The entity preserves that first private-key snapshot because League reapplies the authorization server's startup key immediately afterward. A rotation during issuance therefore produces a token whose `kid` and signature both refer to the same retained key snapshot. Access-token validation also requires the token's refresh family to belong to the same client and user recorded on the token.
 
 ## Error handling
 

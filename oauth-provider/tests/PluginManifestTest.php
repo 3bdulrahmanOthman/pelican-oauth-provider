@@ -29,8 +29,10 @@ final class PluginManifestTest extends TestCase
         self::assertSame(['admin'], $manifest['panels']);
         self::assertSame(1, $manifest['api_version']);
         self::assertSame('^1.0.0-rc.4', $manifest['panel_version']);
-        self::assertSame(['league/oauth2-server' => '^9.5'], $manifest['composer_packages']);
-        self::assertArrayNotHasKey('lcobucci/jwt', $manifest['composer_packages']);
+        self::assertSame([
+            'league/oauth2-server' => '^9.5',
+            'lcobucci/jwt' => '^5.6',
+        ], $manifest['composer_packages']);
         self::assertArrayNotHasKey('meta', $manifest);
         self::assertFileExists($pluginDirectory.'/src/OAuthProviderPlugin.php');
         self::assertFileExists($pluginDirectory.'/src/Providers/OAuthProviderServiceProvider.php');

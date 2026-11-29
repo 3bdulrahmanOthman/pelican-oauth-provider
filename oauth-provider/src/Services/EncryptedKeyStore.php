@@ -6,14 +6,16 @@ namespace PanelAuth\OAuthProvider\Services;
 
 use OpenSSLAsymmetricKey;
 use PanelAuth\OAuthProvider\Contracts\KeyEncryptor;
+use PanelAuth\OAuthProvider\Contracts\KeyStore;
 use PanelAuth\OAuthProvider\Exceptions\KeyStorageException;
 use Throwable;
 
 /**
  * @phpstan-type KeyRecord array{version: 1, kid: string, algorithm: 'RS256', private_key: string, public_key: string, created_at: int, retired_at: int|null}
+ * @phpstan-type ActiveKeyRecord array{version: 1, kid: string, updated_at: int}
  * @phpstan-type PublicJwk array{kty: 'RSA', n: string, e: string, kid: string, use: 'sig', alg: 'RS256'}
  */
-final class EncryptedKeyStore
+final class EncryptedKeyStore implements KeyStore
 {
     private const KID_PATTERN = '/\A[A-Za-z0-9_-]{22}\z/';
 
@@ -81,6 +83,208 @@ final class EncryptedKeyStore
             throw $exception;
         } catch (Throwable) {
             throw new KeyStorageException;
+        }
+    }
+
+    public function activeKeyId(): ?string
+    {
+        try {
+            if (is_link($this->directory)) {
+                throw new KeyStorageException;
+            }
+
+            $path = $this->activeKeyPath();
+
+            if (is_link($path)) {
+                throw new KeyStorageException;
+            }
+
+            if (! file_exists($path)) {
+                return null;
+            }
+
+            if (! is_file($path)) {
+                throw new KeyStorageException;
+            }
+
+            clearstatcache(true, $path);
+            $size = filesize($path);
+
+            if ($size === false || $size <= 0 || $size > 4096) {
+                throw new KeyStorageException;
+            }
+
+            $contents = @file_get_contents($path);
+
+            if ($contents === false) {
+                throw new KeyStorageException;
+            }
+
+            $record = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
+
+            if (! is_array($record)
+                || ($record['version'] ?? null) !== 1
+                || ! is_string($record['kid'] ?? null)
+                || preg_match(self::KID_PATTERN, $record['kid']) !== 1
+                || ! is_int($record['updated_at'] ?? null)
+                || $record['updated_at'] <= 0) {
+                throw new KeyStorageException;
+            }
+
+            return $record['kid'];
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
+        }
+    }
+
+    public function setActiveKeyId(string $kid, int $updatedAt): void
+    {
+        try {
+            if ($updatedAt <= 0) {
+                throw new KeyStorageException;
+            }
+
+            $this->readRecord($kid);
+            $record = [
+                'version' => 1,
+                'kid' => $kid,
+                'updated_at' => $updatedAt,
+            ];
+
+            $this->writeAtomically(
+                $this->activeKeyPath(),
+                json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+            );
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
+        }
+    }
+
+    /** @return KeyRecord */
+    public function record(string $kid): array
+    {
+        try {
+            return $this->readRecord($kid);
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
+        }
+    }
+
+    /** @return list<KeyRecord> */
+    public function records(): array
+    {
+        try {
+            $this->ensureDirectory();
+            $paths = glob($this->directory.'/*.json');
+
+            if ($paths === false) {
+                throw new KeyStorageException;
+            }
+
+            $records = [];
+
+            foreach ($paths as $path) {
+                $kid = basename($path, '.json');
+
+                if (preg_match(self::KID_PATTERN, $kid) === 1) {
+                    $records[] = $this->readRecord($kid);
+                }
+            }
+
+            usort($records, static fn (array $left, array $right): int => [$left['created_at'], $left['kid']] <=> [$right['created_at'], $right['kid']]);
+
+            return $records;
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
+        }
+    }
+
+    public function retire(string $kid, int $retiredAt): void
+    {
+        try {
+            $record = $this->readRecord($kid);
+
+            if ($record['retired_at'] !== null) {
+                return;
+            }
+
+            if ($retiredAt < $record['created_at']) {
+                throw new KeyStorageException;
+            }
+
+            $record['retired_at'] = $retiredAt;
+            $this->writeAtomically(
+                $this->keyPath($kid),
+                json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+            );
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
+        }
+    }
+
+    public function delete(string $kid): void
+    {
+        try {
+            $this->readRecord($kid);
+            $path = $this->keyPath($kid);
+
+            if (is_link($path) || ! is_file($path) || ! @unlink($path)) {
+                throw new KeyStorageException;
+            }
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
+        }
+    }
+
+    /**
+     * @template T
+     *
+     * @param  callable(): T  $operation
+     * @return T
+     */
+    public function withExclusiveLock(callable $operation): mixed
+    {
+        $this->ensureDirectory();
+        $path = $this->directory.'/.lock';
+
+        if (is_link($path)) {
+            throw new KeyStorageException;
+        }
+
+        $handle = @fopen($path, 'c+b');
+
+        if ($handle === false) {
+            throw new KeyStorageException;
+        }
+
+        try {
+            if (! @chmod($path, 0o600) && DIRECTORY_SEPARATOR !== '\\') {
+                throw new KeyStorageException;
+            }
+
+            if (! flock($handle, LOCK_EX)) {
+                throw new KeyStorageException;
+            }
+
+            try {
+                return $operation();
+            } finally {
+                flock($handle, LOCK_UN);
+            }
+        } finally {
+            fclose($handle);
         }
     }
 
@@ -228,6 +432,10 @@ final class EncryptedKeyStore
             throw new KeyStorageException;
         }
 
+        if (is_link($this->directory)) {
+            throw new KeyStorageException;
+        }
+
         $path = $this->keyPath($kid);
 
         if (! is_file($path) || is_link($path)) {
@@ -345,6 +553,11 @@ final class EncryptedKeyStore
                 fclose($handle);
             }
         }
+    }
+
+    private function activeKeyPath(): string
+    {
+        return $this->directory.'/active.json';
     }
 
     private function keyPath(string $kid): string

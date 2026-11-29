@@ -6,6 +6,7 @@ namespace PanelAuth\OAuthProvider\Tests\Repositories;
 
 use App\Models\User;
 use DateTimeImmutable;
+use FilesystemIterator;
 use Illuminate\Support\Facades\Schema;
 use League\OAuth2\Server\Entities\AccessTokenEntityInterface;
 use League\OAuth2\Server\Exception\UniqueTokenIdentifierConstraintViolationException;
@@ -14,9 +15,15 @@ use PanelAuth\OAuthProvider\Entities\ClientEntity;
 use PanelAuth\OAuthProvider\Entities\ScopeEntity;
 use PanelAuth\OAuthProvider\Models\AccessToken;
 use PanelAuth\OAuthProvider\Repositories\AccessTokenRepository;
+use PanelAuth\OAuthProvider\Services\EncryptedKeyStore;
+use PanelAuth\OAuthProvider\Services\JwtKeyService;
 use PanelAuth\OAuthProvider\Services\OAuthContext;
 use PanelAuth\OAuthProvider\Services\TokenFamilyService;
+use PanelAuth\OAuthProvider\Tests\Support\AuthenticatedTestKeyEncryptor;
 use PanelAuth\OAuthProvider\Tests\Support\DatabaseTestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use SplFileInfo;
 
 final class AccessTokenRepositoryTest extends DatabaseTestCase
 {
@@ -24,12 +31,46 @@ final class AccessTokenRepositoryTest extends DatabaseTestCase
 
     private AccessTokenRepository $repository;
 
+    private string $keyDirectory;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->context = new OAuthContext;
-        $this->repository = new AccessTokenRepository($this->context, 'https://panel.example', new TokenFamilyService);
+        $this->keyDirectory = sys_get_temp_dir().'/pelican-oauth-provider-repository-'.bin2hex(random_bytes(8));
+        $keyService = new JwtKeyService(
+            new EncryptedKeyStore($this->keyDirectory, new AuthenticatedTestKeyEncryptor, 2048),
+        );
+        $this->repository = new AccessTokenRepository(
+            $this->context,
+            'https://panel.example',
+            new TokenFamilyService,
+            $keyService,
+        );
+    }
+
+    protected function tearDown(): void
+    {
+        if (is_dir($this->keyDirectory)) {
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($this->keyDirectory, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::CHILD_FIRST,
+            );
+
+            /** @var SplFileInfo $file */
+            foreach ($iterator as $file) {
+                if ($file->isDir()) {
+                    rmdir($file->getPathname());
+                } else {
+                    unlink($file->getPathname());
+                }
+            }
+
+            rmdir($this->keyDirectory);
+        }
+
+        parent::tearDown();
     }
 
     public function test_it_creates_access_tokens_with_the_requested_protocol_metadata(): void

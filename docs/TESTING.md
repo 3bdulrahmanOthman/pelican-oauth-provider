@@ -11,7 +11,7 @@ Run with PHP 8.2+ and the plugin's Composer development dependencies. These test
 - Scope parsing, supported scopes, and client allowlists.
 - Client ID/secret generation, hashing, and verification.
 - Encrypted key-file storage and JWKS output.
-- JWT and ID-token claim, signature, `kid`, issuer, audience, and expiry tests are planned for Phase 4.
+- JWT and ID-token claim, signature, `kid`, issuer, audience, time-bound, revocation, and initial-only issuance tests.
 - League entity adapters, repository checks, secure grant ordering, exact redirects, replay preflight, refresh lifetimes, family invariants, and transaction boundaries.
 
 Preferred command:
@@ -108,7 +108,10 @@ Use an independent OAuth/OIDC client, not only internal helpers:
 ### JWT and keys
 
 - Sign with the active key and include a valid `kid`.
-- Reject unknown `kid`, wrong algorithm, invalid signature, wrong issuer, wrong audience, and expired tokens.
+- Reject unknown `kid`, wrong algorithm, invalid or tampered signature, wrong issuer, malformed or multiple audiences, missing/future time claims, expired tokens, and revoked tokens.
+- Require stored token, client, user, scope, and refresh-family ownership state to match the signed claims.
+- Reject malformed and oversized JWTs with generic errors.
+- Reconcile interrupted rotation without selecting an ambiguous key, and serialize JWKS export with pruning.
 - Keep retired public keys until no unexpired token requires them.
 - Never expose private parameters in JWKS.
 - Encrypted key files contain no plaintext private key.
@@ -193,6 +196,30 @@ Also run PHP syntax checks over all plugin PHP files. The configured PHPStan com
 - Deterministic family locks serialize replay revocation with descendant rotation without locking an entire OAuth client.
 
 These results do not verify HTTP routes, consent, sessions, MFA, Filament resources, live plugin lifecycle with migration `005`, key rotation/JWKS, ID-token issuance, or end-to-end OIDC behavior. Those remain later-phase work. A fresh independent Phase 3 re-review returned **Approve** with no findings or blockers; its targeted final delta check also passed focused tests, Pint, syntax, and whitespace validation.
+
+## Phase 4 verification (2026-11-30)
+
+### Isolated checks
+
+- Windows/PHP 8.2.12: 352 tests, 2,116 assertions, and five expected platform skips covering two POSIX-permission tests and three symlink-privilege tests.
+- Linux/PHP 8.5.13 in the Pelican `1.0.0-rc.4` image: the same 352 tests and 2,123 assertions pass with no skips, including POSIX permission and key-directory, key-record, and dangling active-pointer symlink rejection coverage.
+- Maximum-level PHPStan across the configured 35-file source scope, Pint across 87 PHP files, PHP syntax checks, strict Composer validation, locked dependency audit, and `git diff --check` pass.
+- Mutation checks confirmed that removing RS256 signature enforcement fails the public-key HS256 and tampered-signature tests, while removing strict time validation fails missing/future/expired time-claim tests.
+
+### Live Pelican and database checks
+
+- The local harness ran in the authorized Pelican PHP 8.5.13 image with Laravel `13.43.0`, League OAuth2 Server `9.5.0`, lcobucci JWT `5.6.2`, and Defuse PHP Encryption `v2.4.0`.
+- PostgreSQL `16.15`, MySQL `8.4.13`, and MariaDB `11.4.14` each passed all 13 protocol/key checks: the nine Phase 3 concurrency/replay/signature checks, including expanded Phase 4 RS256 claim validation, plus four additional checks for encrypted key persistence/permissions, initial-only ID-token claims/`no-store`, access-token validation/revocation, and signing-key rotation/JWKS retention/pruning.
+- The temporary harness is local research tooling outside the repository. These checks do not prove HTTP routes, browser consent/session/MFA behavior, Filament administration, discovery/UserInfo endpoints, production key operations, power-loss durability, or release readiness.
+
+### Review remediation coverage
+
+- Interrupted rotations reconcile every non-selected unretired key; missing-pointer recovery accepts exactly one unretired candidate and fails closed when multiple candidates are indistinguishable.
+- JWKS export holds the same exclusive lock as pruning, with deterministic failure-injection tests for key creation, pointer switching, retirement, and JWKS storage failures.
+- Committed regressions cover HS256/public-key confusion, tampered RS256 signatures, missing and future time claims, malformed/multiple audiences, database expiry, missing stored tokens, cross-owner refresh families, malformed/oversized JWTs, and symlinked key storage.
+- Access-token validation requires the refresh family to belong to the same client and user as the token.
+- The re-review's dangling active-pointer symlink finding is fixed by checking `is_link()` before missing-pointer recovery. Its regression failed on Linux before the fix and passes afterward; the full standalone suite and all 13 live checks were rerun on the final source.
+- Atomic writes are documented as reader-safe but not `fsync`-durable; power-loss guarantees remain an operational/storage concern.
 
 ## Known environment limitation
 

@@ -148,26 +148,38 @@ Research completed on 2026-11-28:
 
 ## Phase 4 — Signing keys and JWT services
 
-**Status: pending**
+**Status: implementation, review remediation, and independent final-delta approval complete; commit/PR/CI-gated merge pending**
 
 ### Work
 
-- [ ] Implement `JwtKeyService` with 3072-bit RSA key generation.
-- [ ] Encrypt private keys with Laravel `Crypt` before writing to disk.
-- [ ] Add active-key pointer, per-key `kid`, rotation, JWKS export, and retention pruning.
-- [ ] Implement RS256 access-token signing and validation.
-- [ ] Implement ID-token issuance for initial `openid` authorization-code exchanges only.
-- [ ] Add `OidcBearerTokenResponse` to attach `id_token` when appropriate.
-- [ ] Validate issuer, audience, algorithm, signature, time bounds, revocation, user, and client status.
+- [x] Implement `JwtKeyService` with 3072-bit RSA key generation.
+- [x] Encrypt private keys with Laravel `Crypt` before writing to disk.
+- [x] Add active-key pointer, per-key `kid`, rotation, JWKS export, and retention pruning.
+- [x] Implement RS256 access-token signing and validation.
+- [x] Implement ID-token issuance for initial `openid` authorization-code exchanges only.
+- [x] Add `OidcBearerTokenResponse` to attach `id_token` when appropriate.
+- [x] Validate issuer, audience, algorithm, signature, time bounds, revocation, user, and client status.
 
 ### Acceptance criteria
 
-- Private keys never appear in source, logs, API responses, or JWKS.
-- Rotated keys remain available for validation until their retention window expires.
-- Unknown `kid`, wrong algorithm, wrong issuer/audience, expired tokens, and revoked tokens are rejected.
-- ID tokens include `iss`, `sub`, `aud`, `exp`, `iat`, and the authorization `nonce` when present.
-- Refresh responses do not contain an ID token.
-- JWT/JWK tests pass with real generated keys.
+- [x] Private keys never appear in source, logs, API responses, or JWKS.
+- [x] Rotated keys remain available for validation until their retention window expires.
+- [x] Unknown `kid`, wrong algorithm, wrong issuer/audience, expired tokens, and revoked tokens are rejected.
+- [x] ID tokens include `iss`, `sub`, `aud`, `exp`, `iat`, and the authorization `nonce` when present.
+- [x] Refresh responses do not contain an ID token.
+- [x] JWT/JWK tests pass with real generated keys.
+
+### Verification (2026-11-30)
+
+- Real 3072-bit RSA generation, Laravel `Crypt` encryption, atomic reader-safe key/pointer writes, exclusive bootstrap/rotation/pruning/JWKS locks, interrupted-rotation reconciliation, fail-closed ambiguous recovery, strict malformed-storage handling, symlink rejection, retired-key retention, and safe pruning are covered by standalone tests. Atomic replacement is not claimed to be power-loss durable because file and directory `fsync` are not currently guaranteed.
+- RS256 access-token validation fails closed for unknown keys, algorithms, tampered signatures, issuers, malformed or multiple audiences, time bounds, required claims, unknown/revoked tokens, client/user mismatches, revoked or cross-owner families, scope mismatches, malformed input, and oversized input. Dependency and storage failures become generic invalid-token errors.
+- The real League grant-flow regression proves that a token issued after server construction uses the active key after rotation, and that the previous token still verifies with its retained key. This protects the per-token private-key snapshot from League's later startup-key assignment.
+- Initial authorization-code responses with `openid` include a five-minute ID token with nonce and authentication time when available. Refresh responses omit `id_token`, and sensitive responses carry `Cache-Control: no-store`.
+- A temporary bootstrapped harness inside the authorized Pelican `v1.0.0-rc.4` PHP 8.5 image exercised the real League 9.5 grants, repositories, encrypted key service, and lcobucci JWT 5.6 services. All 13 live checks passed on PostgreSQL 16.15, MySQL 8.4.13, and MariaDB 11.4.14.
+- Live checks cover concurrent code/refresh single use, collision retry, replay family revocation, exchange rollback, replay-revocation serialization, RS256 claims and scope, encrypted 3072-bit key persistence and POSIX permissions, initial-only ID tokens and `no-store`, access-token validation/revocation, and key rotation/JWKS retention/pruning.
+- Final standalone verification on 2026-11-30 passes 352 tests on both runtimes: 2,116 assertions with five expected Windows-only skips on PHP 8.2.12, and 2,123 assertions with no skips in the Pelican Linux/PHP 8.5.13 image. The Windows skips cover two POSIX-permission tests and three symlink-privilege tests. Maximum-level PHPStan reports no errors across 35 source files; Pint passes all 87 PHP files; strict Composer validation and the locked dependency audit pass; all plugin PHP files pass syntax checks; `git diff --check` passes.
+- The live harness is local research tooling and is not committed. These checks do not prove HTTP routes, browser consent/session/MFA behavior, Filament administration, discovery/UserInfo endpoints, or release readiness.
+- Independent read-only review returned **With fixes**. Interrupted-rotation ambiguity, JWKS/pruning races, missing negative cryptographic and symlink coverage, and refresh-family ownership checks are remediated with regressions; the non-`fsync` durability limitation is explicitly documented. A fresh independent re-review returned **Approve** with no Critical or Important findings and one Minor finding: a dangling active-pointer symlink was treated as absent. The pointer link check now precedes missing-pointer recovery, with a Linux red/green regression and rerun standalone, static, dependency, syntax, and three-database live gates. A fresh independent review of the final symlink delta returned **Approve** with no outstanding blocker; its non-blocking test-breakdown wording was clarified.
 
 ## Phase 5 — HTTP endpoints and middleware
 
@@ -289,4 +301,4 @@ A feature is done only when:
 
 ## Next session starting point
 
-Phase 3 implementation, acceptance verification, and independent review are complete with no blockers. Deliver the verified change by committing, pushing, opening a PR, waiting for CI, and merging only after checks pass. After merge, create a new isolated Phase 4 worktree for signing keys and JWT services; do not infer those capabilities from Phase 3 repository verification.
+Phase 4 implementation, review remediation, independent final-delta approval, and fresh standalone/live verification are complete. Commit, push, open a PR, and merge only after CI passes. After merge, create a new isolated Phase 5 worktree for HTTP endpoints and middleware; do not infer route, consent/session/MFA, discovery/UserInfo, or Filament behavior from protocol-level verification.

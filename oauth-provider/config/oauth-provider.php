@@ -12,5 +12,6 @@ return [
     'signing_keys' => [
         'directory' => env('OAUTH_PROVIDER_KEY_DIRECTORY', storage_path('oauth-provider/keys')),
         'rsa_bits' => 3072,
+        'retention_seconds' => filter_var(env('OAUTH_PROVIDER_KEY_RETENTION_SECONDS', 7200), FILTER_VALIDATE_INT),
     ],
 ];

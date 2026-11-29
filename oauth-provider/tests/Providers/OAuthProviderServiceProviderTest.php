@@ -16,7 +16,10 @@ use PanelAuth\OAuthProvider\Repositories\AuthCodeRepository;
 use PanelAuth\OAuthProvider\Repositories\ClientRepository;
 use PanelAuth\OAuthProvider\Repositories\RefreshTokenRepository;
 use PanelAuth\OAuthProvider\Repositories\ScopeRepository;
+use PanelAuth\OAuthProvider\ResponseTypes\OidcBearerTokenResponse;
 use PanelAuth\OAuthProvider\Services\EncryptedKeyStore;
+use PanelAuth\OAuthProvider\Services\JwtKeyService;
+use PanelAuth\OAuthProvider\Services\JwtTokenService;
 use PanelAuth\OAuthProvider\Services\OAuthContext;
 use PanelAuth\OAuthProvider\Services\OAuthTokenExchange;
 use PanelAuth\OAuthProvider\Tests\Support\DatabaseTestCase;
@@ -34,6 +37,15 @@ final class OAuthProviderServiceProviderTest extends DatabaseTestCase
         self::assertInstanceOf(RefreshTokenRepository::class, $container->make(RefreshTokenRepositoryInterface::class));
         self::assertInstanceOf(OAuthTokenExchange::class, $container->make(OAuthTokenExchange::class));
         self::assertInstanceOf(EncryptedKeyStore::class, $container->make(EncryptedKeyStore::class));
+    }
+
+    public function test_it_binds_jwt_and_oidc_response_services(): void
+    {
+        $container = $this->registerProvider();
+
+        self::assertInstanceOf(JwtKeyService::class, $container->make(JwtKeyService::class));
+        self::assertInstanceOf(JwtTokenService::class, $container->make(JwtTokenService::class));
+        self::assertInstanceOf(OidcBearerTokenResponse::class, $container->make(OidcBearerTokenResponse::class));
     }
 
     public function test_loopback_http_redirects_require_explicit_provider_configuration(): void
@@ -67,7 +79,7 @@ final class OAuthProviderServiceProviderTest extends DatabaseTestCase
         self::assertNull($nextRequestContext->authorizationCodeId());
     }
 
-    private function registerProvider(?bool $allowLoopbackHttp = null): Container
+    private function registerProvider(?bool $allowLoopbackHttp = null, int $retentionSeconds = 7200): Container
     {
         $container = $this->capsule->getContainer();
         $config = $container->make('config');
@@ -76,6 +88,7 @@ final class OAuthProviderServiceProviderTest extends DatabaseTestCase
             'signing_keys' => [
                 'directory' => sys_get_temp_dir().'/oauth-provider-test-keys',
                 'rsa_bits' => 3072,
+                'retention_seconds' => $retentionSeconds,
             ],
         ];
 

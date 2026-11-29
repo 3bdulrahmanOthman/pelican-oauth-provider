@@ -50,7 +50,7 @@
     "scripts": {
         "test": "@php phpunit",
         "lint": "@php vendor/bin/pint --test",
-        "analyse": "@php vendor/bin/phpstan analyse --level=max --memory-limit=512M src/Entities src/Repositories src/Grant src/Providers src/Services src/Contracts src/Exceptions"
+        "analyse": "@php vendor/bin/phpstan analyse --level=max --memory-limit=512M src/Entities src/Repositories src/Grant src/Providers src/Services src/ResponseTypes src/Contracts src/Exceptions"
     },
     "config": {
         "allow-plugins": {},
