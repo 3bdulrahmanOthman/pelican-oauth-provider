@@ -26,6 +26,7 @@ abstract class DatabaseTestCase extends TestCase
         '002_create_oauth_provider_authorization_codes_table.php',
         '003_create_oauth_provider_access_tokens_table.php',
         '004_create_oauth_provider_refresh_tokens_table.php',
+        '005_create_oauth_provider_token_families_table.php',
     ];
 
     protected Capsule $capsule;
@@ -52,6 +53,10 @@ abstract class DatabaseTestCase extends TestCase
         $container->instance('db.schema', $this->capsule->getConnection()->getSchemaBuilder());
         $container->instance('date', new DateFactory);
         $container->instance('events', $this->capsule->getEventDispatcher());
+        $container->instance('log', new class
+        {
+            public function error(string $message, array $context = []): void {}
+        });
         Facade::setFacadeApplication($container);
 
         Schema::create('users', function (Blueprint $table): void {
@@ -182,11 +187,40 @@ abstract class DatabaseTestCase extends TestCase
 
     protected function makeAccessToken(int $clientId, int $userId, array $attributes = []): AccessToken
     {
-        return AccessToken::create($this->accessTokenAttributes($clientId, $userId, $attributes));
+        $attributes = $this->accessTokenAttributes($clientId, $userId, $attributes);
+        $this->makeTokenFamily($clientId, $userId, [
+            'refresh_family_id' => $attributes['refresh_family_id'],
+            'authorization_code_id' => $attributes['authorization_code_id'],
+        ]);
+
+        return AccessToken::create($attributes);
     }
 
     protected function makeRefreshToken(int $clientId, int $userId, array $attributes = []): RefreshToken
     {
-        return RefreshToken::create($this->refreshTokenAttributes($clientId, $userId, $attributes));
+        $attributes = $this->refreshTokenAttributes($clientId, $userId, $attributes);
+        $this->makeTokenFamily($clientId, $userId, [
+            'refresh_family_id' => $attributes['refresh_family_id'],
+        ]);
+
+        return RefreshToken::create($attributes);
+    }
+
+    protected function makeTokenFamily(int $clientId, int $userId, array $attributes = []): int
+    {
+        $connection = Schema::getConnection();
+        $familyId = $attributes['refresh_family_id'] ?? '00000000-0000-4000-8000-000000000001';
+        $existingId = $connection->table('oauth_provider_token_families')->where('refresh_family_id', $familyId)->value('id');
+
+        if ($existingId !== null) {
+            return (int) $existingId;
+        }
+
+        return (int) $connection->table('oauth_provider_token_families')->insertGetId(array_merge([
+            'refresh_family_id' => $familyId,
+            'client_id' => $clientId,
+            'user_id' => $userId,
+            'authorization_code_id' => null,
+        ], $attributes));
     }
 }

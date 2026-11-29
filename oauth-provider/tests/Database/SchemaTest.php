@@ -27,6 +27,10 @@ final class SchemaTest extends DatabaseTestCase
             'id', 'token_hash', 'client_id', 'user_id', 'refresh_family_id', 'scopes',
             'expires_at', 'revoked_at', 'rotated_at', 'created_at', 'updated_at',
         ],
+        'oauth_provider_token_families' => [
+            'id', 'refresh_family_id', 'client_id', 'user_id', 'authorization_code_id',
+            'revoked_at', 'created_at', 'updated_at',
+        ],
     ];
 
     public function test_it_creates_all_tables_with_only_hashed_credential_columns(): void
@@ -67,6 +71,11 @@ final class SchemaTest extends DatabaseTestCase
         self::assertTrue($this->hasIndex('oauth_provider_refresh_tokens', ['expires_at', 'revoked_at']));
         self::assertTrue($this->hasIndex('oauth_provider_refresh_tokens', ['revoked_at']));
         self::assertTrue($this->hasIndex('oauth_provider_refresh_tokens', ['rotated_at']));
+        self::assertTrue($this->hasUniqueIndex('oauth_provider_token_families', ['refresh_family_id']));
+        self::assertTrue($this->hasIndex('oauth_provider_token_families', ['client_id', 'user_id']));
+        self::assertTrue($this->hasIndex('oauth_provider_token_families', ['user_id']));
+        self::assertTrue($this->hasIndex('oauth_provider_token_families', ['authorization_code_id']));
+        self::assertTrue($this->hasIndex('oauth_provider_token_families', ['revoked_at']));
     }
 
     public function test_it_rejects_unique_indexes_when_checking_ordinary_query_indexes(): void
@@ -196,6 +205,53 @@ final class SchemaTest extends DatabaseTestCase
 
         self::assertSame(1, $connection->table('oauth_provider_access_tokens')->where('id', $accessTokenId)->count());
         self::assertNull($connection->table('oauth_provider_access_tokens')->where('id', $accessTokenId)->value('authorization_code_id'));
+    }
+
+    public function test_deleting_a_client_cascades_to_token_families_without_deleting_the_user(): void
+    {
+        $clientId = $this->insertClient();
+        $userId = $this->insertUser();
+        $connection = Schema::getConnection();
+        $familyId = $connection->table('oauth_provider_token_families')->insertGetId([
+            'refresh_family_id' => '00000000-0000-4000-8000-000000000020',
+            'client_id' => $clientId,
+            'user_id' => $userId,
+        ]);
+
+        $connection->table('oauth_provider_clients')->where('id', $clientId)->delete();
+
+        self::assertSame(0, $connection->table('oauth_provider_token_families')->where('id', $familyId)->count());
+        self::assertSame(1, $connection->table('users')->where('id', $userId)->count());
+    }
+
+    public function test_token_families_cascade_with_clients_and_users_but_outlive_codes(): void
+    {
+        $clientId = $this->insertClient();
+        $userId = $this->insertUser();
+        $connection = Schema::getConnection();
+        $codeId = $connection->table('oauth_provider_authorization_codes')->insertGetId([
+            'code_hash' => str_repeat('c', 64),
+            'client_id' => $clientId,
+            'user_id' => $userId,
+            'redirect_uri' => 'https://client.example/callback',
+            'scopes' => '["openid"]',
+            'expires_at' => '2026-11-29 12:01:00',
+        ]);
+        $familyId = $connection->table('oauth_provider_token_families')->insertGetId([
+            'refresh_family_id' => '00000000-0000-4000-8000-000000000021',
+            'client_id' => $clientId,
+            'user_id' => $userId,
+            'authorization_code_id' => $codeId,
+        ]);
+
+        $connection->table('oauth_provider_authorization_codes')->where('id', $codeId)->delete();
+
+        self::assertSame(1, $connection->table('oauth_provider_token_families')->where('id', $familyId)->count());
+        self::assertNull($connection->table('oauth_provider_token_families')->where('id', $familyId)->value('authorization_code_id'));
+
+        $connection->table('users')->where('id', $userId)->delete();
+
+        self::assertSame(0, $connection->table('oauth_provider_token_families')->where('id', $familyId)->count());
     }
 
     private function hasUniqueIndex(string $table, array $columns): bool

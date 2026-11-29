@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PanelAuth\OAuthProvider\Models;
 
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -13,6 +14,24 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 use PanelAuth\OAuthProvider\Models\Concerns\HashesCredentials;
 
+/**
+ * @property int $id
+ * @property non-empty-string $jti_hash
+ * @property int $client_id
+ * @property int $user_id
+ * @property int|null $authorization_code_id
+ * @property non-empty-string $refresh_family_id
+ * @property list<string> $scopes
+ * @property non-empty-string|null $nonce
+ * @property CarbonInterface|null $authenticated_at
+ * @property CarbonInterface $expires_at
+ * @property CarbonInterface|null $revoked_at
+ *
+ * @method static Builder<static> usable()
+ * @method static Builder<static> expired()
+ * @method static Builder<static> revoked()
+ * @method static Builder<static> inRefreshFamily(string $refreshFamilyId)
+ */
 final class AccessToken extends Model
 {
     use HashesCredentials;

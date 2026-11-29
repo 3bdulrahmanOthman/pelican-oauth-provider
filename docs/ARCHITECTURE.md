@@ -28,9 +28,9 @@ The first release supports only these scopes:
 ### Plugin and providers
 
 - `OAuthProviderPlugin` implements Filament's plugin contract.
-- `OAuthProviderServiceProvider` registers bindings, permissions, configuration, views, and translations.
-- `RouteServiceProvider` explicitly registers plugin routes.
-- Public OAuth routes do not use Pelican's global `api` group because it includes `auth:sanctum`.
+- `OAuthProviderServiceProvider` currently registers repository/security bindings and configuration; permissions, views, and translations are planned.
+- A future `RouteServiceProvider` will explicitly register plugin routes.
+- Planned public OAuth routes will not use Pelican's global `api` group because it includes `auth:sanctum`.
 
 ### Security services
 
@@ -38,16 +38,19 @@ The first release supports only these scopes:
 - `PkceValidator`: S256 challenge/verifier validation.
 - `ScopeRegistry`: supported scopes and client allowlists.
 - `OAuthClientSecret`: generation, hashing, and constant-time verification.
-- `JwtKeyService`: encrypted key ring, rotation, JWKS, and pruning.
-- `JwtTokenService`: RS256 signing and validation.
-- `IdTokenService`: OIDC ID-token claims and lifetimes.
+- `OAuthContext`: request-scoped validated authorization/refresh metadata and pending post-rollback revocations.
+- `OAuthTokenExchange`: one outer exchange transaction plus a separate durable replay-revocation transaction after failure.
+- `TokenFamilyService`: family ownership checks, issuance anchors, and durable family locks.
+- `OAuthReplayRevocationService`: deterministic multi-family locking and revocation of known authorization codes and all affected tokens.
 
 ### League integration
 
 - League repositories implement `ClientRepositoryInterface`, `ScopeRepositoryInterface`, `AuthCodeRepositoryInterface`, `AccessTokenRepositoryInterface`, and `RefreshTokenRepositoryInterface`.
 - Plugin entities implement League interfaces.
-- A custom bearer response adds `id_token` only when the initial code exchange requests `openid` and has a nonce.
-- Laravel requests are converted to PSR-7 with parsed form bodies; League responses are converted back to Laravel responses.
+- Secure authorization-code and refresh-token grants preflight durable replay state before League's encrypted-payload expiry checks. Authorization-code redemption first validates confidential-client authentication when applicable, payload/client binding, exact redirect binding, and mandatory S256 proof, so an unauthenticated public-client replay cannot revoke a family without valid proof. Both grants enforce `state`/S256 as applicable and use exact string redirect matching rather than League's loopback-port relaxation.
+- Refresh tokens expire after thirty calendar days (`P30D`), not League's default one-month interval.
+- The bearer response and JWT services remain Phase 4 work.
+- Laravel request/response conversion with parsed form bodies remains Phase 5 work.
 
 ### Request-scoped exchange state
 
@@ -57,11 +60,13 @@ The first release supports only these scopes:
 - Authorization nonce.
 - Authentication time.
 - Refresh-family identifier.
-- Pending family revocation after replay detection.
+- Pending family and authorization-code revocation after replay detection.
+
+Stored redirect arrays are validated as a complete set against the same policy used at registration; one unsafe URI makes the client unusable. HTTPS is allowed, while loopback HTTP requires the explicit `oauth-provider.allow_loopback_http` development setting, which defaults to `false`.
 
 The context prevents token persistence from relying on request parameters that League no longer exposes after a grant has validated them.
 
-## Authorization flow
+## Planned authorization flow
 
 1. The external client redirects the user to `/oauth/authorize` with client ID, exact redirect URI, `response_type=code`, `state`, PKCE challenge, and scopes.
 2. The plugin validates the request and registered client.
@@ -72,16 +77,16 @@ The context prevents token persistence from relying on request parameters that L
 7. The client exchanges the code at `/oauth/token`, authenticating as a confidential client when applicable and always supplying the PKCE verifier.
 8. The plugin atomically consumes the code and issues an access token, rotating refresh token, and optional ID token.
 
-## Token flow
+## Token exchange flow
 
-- Access tokens are signed JWTs using RS256.
+- Phase 3 persists the metadata required for access tokens; RS256 signing and key services remain Phase 4 work.
 - Refresh tokens are opaque and rotate on every use.
 - A successful refresh revokes the previous access and refresh token.
 - Reuse of a revoked refresh token revokes the complete token family.
 - Replay revocation is applied after the failed transaction so it is not rolled back.
 - Refresh responses do not include a new ID token.
 
-## Route middleware
+## Planned route middleware
 
 | Route group | Middleware policy |
 | --- | --- |
@@ -141,9 +146,28 @@ Stores opaque-token metadata, never the raw token:
 
 Models accept raw credentials only through virtual input attributes that immediately replace them with lowercase SHA-256 digests; save-time validation rejects malformed persisted hash columns, and neither raw inputs nor hashes enter Eloquent serialization. Client IDs use `utf8mb4_bin` on MySQL and MariaDB so case variants remain distinct; other drivers keep their native collation behavior. Revocation uses a conditional update so concurrent or stale instances cannot move the original revocation timestamp.
 
-Client and user foreign keys cascade to all plugin-owned credentials; the authorization-code link on access tokens uses `nullOnDelete` so pruning a code does not remove issued tokens. Access and refresh tokens receive distinct refresh-family UUIDs by default, and standalone lifecycle indexes support revocation, consumption, and rotation queries.
+Client and user foreign keys cascade to all plugin-owned credentials; the authorization-code link on access tokens uses `nullOnDelete` so pruning a code does not remove issued tokens. Tokens issued by separate authorization exchanges receive distinct refresh-family UUIDs by default, while the access and refresh tokens from one exchange intentionally share that exchange's family. Standalone lifecycle indexes support revocation, consumption, and rotation queries.
 
 Model `usable` scopes evaluate only the credential's own expiry and lifecycle state. Repositories must separately validate the client, user, redirect URI, scopes, and other protocol constraints before accepting a credential.
+
+### `oauth_provider_token_families`
+
+Migration `005` adds a durable lock and ownership anchor shared by replay revocation and descendant refresh rotation:
+
+- Unique refresh-family UUID.
+- Client and user ownership.
+- Optional originating authorization-code link with `nullOnDelete`.
+- Family revocation timestamp and lifecycle indexes.
+
+Family anchors are created before access or refresh token persistence. Refresh lookup first reads token metadata without a lock, then locks the family row and re-reads the token under `FOR UPDATE`. Replay revocation resolves code-linked families, deduplicates and sorts their UUIDs, and locks every existing anchor in that order before revoking family, access-token, and refresh-token rows.
+
+A missing anchor fails closed during refresh lookup or issuance. During replay revocation, code-linked families are recovered from both surviving family anchors and durable access-token code links. Missing anchors are skipped as lock targets but their original family IDs remain in the token-update set, so orphaned rows are still revoked and the original protocol error is not masked. Ownership mismatches and revoked anchors are never accepted.
+
+### Credential transaction behavior
+
+`OAuthTokenExchange::run()` wraps code consumption, rotation, and all new token writes in one database transaction. Authorization-code, access-token, and refresh-token inserts each use a nested transaction when already inside the exchange, providing savepoints that let League retry identifier collisions without aborting PostgreSQL's outer transaction.
+
+On exchange failure, pending revocations are applied after the outer transaction unwinds. The revocation service locks all affected family anchors before bulk revocation, so a descendant refresh cannot rotate and commit while its family is being revoked. Conditional consumption and rotation updates ensure that only one concurrent exchange wins. If replay revocation itself fails, the original exchange exception is still rethrown; a best-effort log records only the cleanup exception class, never tokens, request data, SQL, or exception messages.
 
 ## Signing-key storage
 

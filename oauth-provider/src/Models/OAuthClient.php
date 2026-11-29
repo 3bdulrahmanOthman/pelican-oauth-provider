@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PanelAuth\OAuthProvider\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -13,6 +14,20 @@ use PanelAuth\OAuthProvider\Exceptions\InvalidClientSecretException;
 use PanelAuth\OAuthProvider\Models\Concerns\HashesCredentials;
 use PanelAuth\OAuthProvider\Services\OAuthClientSecret;
 
+/**
+ * @property int $id
+ * @property non-empty-string $client_id
+ * @property non-empty-string $name
+ * @property string|null $description
+ * @property bool $confidential
+ * @property non-empty-string|null $secret_hash
+ * @property mixed $redirect_uris
+ * @property mixed $scopes
+ * @property CarbonInterface|null $revoked_at
+ *
+ * @method static Builder<static> usable()
+ * @method static Builder<static> revoked()
+ */
 final class OAuthClient extends Model
 {
     use HashesCredentials {

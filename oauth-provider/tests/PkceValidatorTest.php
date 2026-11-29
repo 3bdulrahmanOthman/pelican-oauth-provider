@@ -85,6 +85,7 @@ final class PkceValidatorTest extends TestCase
             'tilde character' => [str_repeat('~', 43)],
             'padding' => ['E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM='],
             'invalid character' => ['E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-c!'],
+            'noncanonical padding bits' => [str_repeat('A', 42).'B'],
         ];
     }
 

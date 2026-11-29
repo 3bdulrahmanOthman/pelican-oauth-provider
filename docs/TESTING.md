@@ -12,6 +12,7 @@ Run with PHP 8.2+ and the plugin's Composer development dependencies. These test
 - Client ID/secret generation, hashing, and verification.
 - Encrypted key-file storage and JWKS output.
 - JWT and ID-token claim, signature, `kid`, issuer, audience, and expiry tests are planned for Phase 4.
+- League entity adapters, repository checks, secure grant ordering, exact redirects, replay preflight, refresh lifetimes, family invariants, and transaction boundaries.
 
 Preferred command:
 
@@ -24,7 +25,7 @@ composer test
 
 Run with PHP 8.2+ and the plugin's standalone Illuminate development dependencies. These tests use in-memory SQLite, the real plugin migrations and Eloquent models, and a test-only Pelican user-model fixture. They cover:
 
-- Migration up/down order and exact hash-only credential columns.
+- Migration up/down order, the durable token-family anchor, and exact hash-only credential columns.
 - Unique, foreign-key lookup, expiry, revocation, and token-family indexes.
 - Client/user cascades and authorization-code pruning with `nullOnDelete`.
 - Boolean, JSON, and datetime casts and hidden credential hashes.
@@ -142,7 +143,7 @@ composer validate --strict
 composer audit --locked
 ```
 
-Also run PHP syntax checks over all plugin PHP files. The configured PHPStan command currently covers `src/Services`, `src/Contracts`, and `src/Exceptions`; Eloquent models and migrations are verified by runtime database tests and syntax checks instead.
+Also run PHP syntax checks over all plugin PHP files. The configured PHPStan command covers `src/Entities`, `src/Repositories`, `src/Grant`, `src/Providers`, `src/Services`, `src/Contracts`, and `src/Exceptions`; Eloquent models and migrations are verified by runtime database tests and syntax checks instead.
 
 ## Phase 2 verification (2026-11-29)
 
@@ -162,15 +163,46 @@ Also run PHP syntax checks over all plugin PHP files. The configured PHPStan com
 - A separate two-connection PostgreSQL probe confirmed that a stale model instance cannot replace the first revocation timestamp.
 - These live checks do not verify Filament resources, HTTP routes, consent, sessions, MFA, League repository concurrency, replay handling, or end-to-end OAuth/OIDC behavior; those remain later-phase work.
 
+## Phase 3 verification (2026-11-29)
+
+### Isolated local checks
+
+- PHPUnit: 291 tests, 1,614 assertions, 1 skipped Windows-only POSIX permission assertion.
+- Pint, maximum-level PHPStan across the configured 28-file scope, PHP syntax checks, strict Composer validation, locked dependency audit, and `git diff --check` pass.
+- These checks cover real standalone Illuminate models/repositories and League grants, but do not prove Laravel 13/Pelican HTTP integration or database-engine concurrency.
+
+### Live Pelican and database checks
+
+- A temporary bootstrapped harness ran inside the authorized Pelican PHP 8.5.13 image against Pelican `1.0.0-rc.4`, Laravel `13.43.0`, and League OAuth2 Server `9.5.0`.
+- PostgreSQL `16.15`, MySQL `8.4.13`, and MariaDB `11.4.14` each passed the same nine checks: concurrent authorization-code single use, authorization-code collision retry preserving the outer transaction, code-replay family revocation, concurrent refresh single use, refresh-replay family revocation, authorization-code exchange rollback, refresh exchange rollback, replay-revocation/descendant-rotation serialization, and RS256 access-token signature/issuer/scope behavior.
+- The family-lock race paused replay revocation after it acquired the durable family lock, then waited until the descendant worker reached its own family `FOR UPDATE` query. After release, the descendant completed that contested query and was rejected with `invalid_grant`; no active access token or usable refresh token remained on any engine.
+- Collision retry injected a duplicate authorization-code identifier and then successfully retried inside the same outer transaction. This specifically verifies the nested savepoint behavior that prevents PostgreSQL's unique violation from aborting the exchange.
+- The temporary harness is local research tooling outside the repository. It does not change the shared Pelican installation and must not be committed.
+
+### Review remediation coverage
+
+- Stored redirect arrays are policy-validated; one unsafe registration makes the client unusable.
+- Redirect matching is exact, including loopback ports; loopback HTTP is disabled unless explicitly enabled for development.
+- Both grants use `P30D`, with a January 31 calendar-boundary regression distinguishing it from `P1M`.
+- Authorization validation rejects malformed S256 challenge lengths, characters, and noncanonical base64url padding bits before consent, preventing issuance of codes that cannot be redeemed.
+- Expired consumed codes and expired rotated refresh tokens preflight durable replay state before League rejects their opaque payloads.
+- Cross-client expired replay does not revoke the legitimate family, and client authentication precedes required PKCE-verifier validation.
+- Public-client replay requires the exact redirect binding and a valid S256 verifier before durable preflight; missing or incorrect proof leaves the legitimate family active, while a valid replay revokes it.
+- Code-only replay recovers family identifiers through durable access-token links when a family anchor is missing.
+- Missing family anchors fail closed during issuance and refresh, while replay handling still revokes orphaned token rows and preserves the original protocol exception even if revocation or logging fails.
+- Deterministic family locks serialize replay revocation with descendant rotation without locking an entire OAuth client.
+
+These results do not verify HTTP routes, consent, sessions, MFA, Filament resources, live plugin lifecycle with migration `005`, key rotation/JWKS, ID-token issuance, or end-to-end OIDC behavior. Those remain later-phase work. A fresh independent Phase 3 re-review returned **Approve** with no findings or blockers; its targeted final delta check also passed focused tests, Pint, syntax, and whitespace validation.
+
 ## Known environment limitation
 
 The original development host has PHP 8.2.12. It can run isolated tests and syntax checks, but it cannot execute Pelican, Filament 5, Laravel 13, or full integration tests that require PHP 8.4+. The Phase 2 live checks were run separately in a Pelican Docker container with PHP 8.5.13; do not infer later-phase integration results from the host unit suite.
 
-On Windows/XAMPP installations where OpenSSL reports that its configuration file cannot be found, point the test process at the configuration shipped with that PHP installation. For the current development machine, Git Bash uses:
+On Windows/XAMPP installations where OpenSSL reports that its configuration file cannot be found, point the test process at a suitable OpenSSL configuration. The current Git Bash host runs the suite with:
 
 ```bash
 cd oauth-provider
-OPENSSL_CONF="C:/xampp/php/extras/openssl/openssl.cnf" composer test
+OPENSSL_CONF=/dev/null composer test
 ```
 
-This is a local test-environment workaround only. Do not hard-code an OpenSSL configuration path in plugin code or production configuration.
+Use the configuration shipped with the local PHP installation when its tests require one. This is a local test-environment workaround only; do not hard-code an OpenSSL configuration path in plugin code or production configuration.

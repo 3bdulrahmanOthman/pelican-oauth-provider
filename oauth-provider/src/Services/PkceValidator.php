@@ -24,6 +24,13 @@ final class PkceValidator
         if (preg_match(self::CHALLENGE_PATTERN, $challenge) !== 1) {
             throw new InvalidPkceException;
         }
+
+        $decoded = base64_decode(strtr($challenge, '-_', '+/').'=', true);
+
+        if ($decoded === false
+            || rtrim(strtr(base64_encode($decoded), '+/', '-_'), '=') !== $challenge) {
+            throw new InvalidPkceException;
+        }
     }
 
     public function validateChallengeMethod(string $method): void

@@ -18,12 +18,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Redirect URI, PKCE `S256`, scope, and OAuth client-secret security primitives with unit coverage.
 - Encrypted signing-key file storage with atomic writes, strict RSA validation, and public-only JWKS export.
 - OAuth client, authorization-code, access-token, and refresh-token migrations and Eloquent models with SHA-256 hash-on-write, persisted-hash validation, lifecycle scopes, atomic revocation, case-sensitive MySQL/MariaDB client IDs, relationships, cascades, isolated SQLite coverage, and live Pelican/PostgreSQL/MySQL/MariaDB verification.
+- League entity adapters and client/scope/code/access/refresh repositories, request-scoped exchange metadata, secure grants, transactional single-use code redemption, rotating refresh tokens, and durable token-family replay revocation.
+- Token-family migration `005` with deterministic family locking, descendant-rotation serialization, orphan-token revocation, and savepoint-compatible credential insertion.
+- Stored redirect policy enforcement, exact loopback port matching, explicit loopback HTTP opt-in, and thirty-calendar-day refresh-token lifetimes.
+
+### Security
+
+- Replay of consumed authorization codes or rotated refresh tokens now revokes the complete legitimate family even when League's opaque credential payload has already expired.
+- Authorization-code replay preflight now requires client binding, the exact redirect binding, and valid S256 proof, preventing public-client requests with missing or incorrect proof from revoking the legitimate family.
+- Authorization requests now reject malformed S256 challenge lengths, characters, and noncanonical base64url padding bits before consent instead of issuing an unredeemable code.
+- Code-only replay recovers family identifiers through durable access-token links when a family anchor is missing.
+- Failed exchanges roll back new tokens before family revocation is committed in a separate transaction.
+- Replay-revocation or logging failures no longer replace the original protocol error; cleanup logs contain only the exception class.
 
 ### Planned
 
-- Authorization-code and refresh-token grants.
-- Mandatory PKCE `S256` and explicit consent.
-- OIDC discovery, JWKS, ID tokens, and UserInfo.
+- HTTP authorization-code and refresh-token endpoints, discovery, JWKS, ID tokens, and UserInfo.
+- Mandatory PKCE `S256` and explicit consent enforcement at the HTTP layer.
 - Signing-key rotation and active-key management.
-- Replay protection and token-family revocation.
 - Filament client administration and custom permissions.

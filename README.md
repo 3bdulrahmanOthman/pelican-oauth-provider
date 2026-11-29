@@ -14,7 +14,7 @@ The goal is to let another application authenticate and provision users through 
   <p><em>Concept illustration; not a screenshot of the implemented plugin.</em></p>
 </div>
 
-> **Project status:** This repository is in the planning and implementation phase. It is not ready for production installation yet. Follow the [implementation plan](docs/IMPLEMENTATION_PLAN.md) and open issues before relying on any code.
+> **Project status:** Repository/security primitives, schema/models, and the League repository/replay-protection layer are implemented and verified. HTTP endpoints, consent/MFA integration, JWT key services, Filament administration, and release verification remain incomplete. This repository is not ready for production installation yet.
 
 ## Why this project exists
 
@@ -53,7 +53,9 @@ This project will provide:
 - `state` required for authorization requests.
 - `nonce` required when the `openid` scope is requested.
 - Redirect URIs compared exactly; fragments, userinfo, and unsafe schemes rejected.
-- HTTPS required except explicitly registered loopback development URIs.
+- HTTPS required except explicitly registered loopback development URIs; loopback HTTP additionally requires `OAUTH_PROVIDER_ALLOW_LOOPBACK_HTTP=true`.
+- Redirect URI matching includes the exact port.
+- Refresh tokens expire after 30 calendar days, rotate on use, and share a durable family lock with replay revocation.
 - Client secrets stored as hashes and displayed only once.
 - Authorization-code and refresh-token identifiers stored as hashes.
 - Private signing keys encrypted at rest and never served by JWKS.
