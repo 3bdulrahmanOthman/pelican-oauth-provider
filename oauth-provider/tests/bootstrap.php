@@ -1,6 +1,7 @@
 <?php
 
 declare(strict_types=1);
+use PanelAuth\OAuthProvider\Tests\Support\PelicanUser;
 
 $autoloaders = [
     getenv('OAUTH_PROVIDER_VENDOR') ?: null,
@@ -37,3 +38,7 @@ spl_autoload_register(static function (string $class): void {
         require $path;
     }
 });
+
+if (! class_exists('App\\Models\\User')) {
+    class_alias(PelicanUser::class, 'App\\Models\\User');
+}
