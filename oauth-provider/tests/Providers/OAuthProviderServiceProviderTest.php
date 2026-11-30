@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace PanelAuth\OAuthProvider\Tests\Providers;
 
+use Illuminate\Auth\Access\Gate;
 use Illuminate\Container\Container;
+use Illuminate\Contracts\Auth\Access\Gate as GateContract;
 use League\OAuth2\Server\Repositories\AccessTokenRepositoryInterface;
 use League\OAuth2\Server\Repositories\AuthCodeRepositoryInterface;
 use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
 use League\OAuth2\Server\Repositories\RefreshTokenRepositoryInterface;
 use League\OAuth2\Server\Repositories\ScopeRepositoryInterface;
+use PanelAuth\OAuthProvider\Exceptions\InvalidRedirectUriException;
+use PanelAuth\OAuthProvider\Models\OAuthClient;
+use PanelAuth\OAuthProvider\Policies\OAuthClientPolicy;
 use PanelAuth\OAuthProvider\Providers\OAuthProviderServiceProvider;
 use PanelAuth\OAuthProvider\Repositories\AccessTokenRepository;
 use PanelAuth\OAuthProvider\Repositories\AuthCodeRepository;
@@ -20,9 +25,11 @@ use PanelAuth\OAuthProvider\ResponseTypes\OidcBearerTokenResponse;
 use PanelAuth\OAuthProvider\Services\EncryptedKeyStore;
 use PanelAuth\OAuthProvider\Services\JwtKeyService;
 use PanelAuth\OAuthProvider\Services\JwtTokenService;
+use PanelAuth\OAuthProvider\Services\OAuthClientAdministration;
 use PanelAuth\OAuthProvider\Services\OAuthContext;
 use PanelAuth\OAuthProvider\Services\OAuthTokenExchange;
 use PanelAuth\OAuthProvider\Tests\Support\DatabaseTestCase;
+use PanelAuth\OAuthProvider\Tests\Support\FakePelicanRole;
 
 final class OAuthProviderServiceProviderTest extends DatabaseTestCase
 {
@@ -60,6 +67,30 @@ final class OAuthProviderServiceProviderTest extends DatabaseTestCase
         self::assertNotNull($developmentRepository->getClientEntity($client->client_id));
     }
 
+    public function test_client_administration_uses_the_configured_loopback_policy(): void
+    {
+        $defaultAdministration = $this->registerProvider()->make(OAuthClientAdministration::class);
+        $developmentAdministration = $this->registerProvider(true)->make(OAuthClientAdministration::class);
+
+        $result = $developmentAdministration->create(
+            'Loopback client',
+            null,
+            false,
+            ['http://127.0.0.1:8000/callback'],
+            ['openid'],
+        );
+        self::assertInstanceOf(OAuthClient::class, $result['client']);
+
+        $this->expectException(InvalidRedirectUriException::class);
+        $defaultAdministration->create(
+            'Loopback client',
+            null,
+            false,
+            ['http://127.0.0.1:8000/callback'],
+            ['openid'],
+        );
+    }
+
     public function test_repositories_share_one_context_until_the_request_scope_is_reset(): void
     {
         $container = $this->registerProvider();
@@ -77,6 +108,23 @@ final class OAuthProviderServiceProviderTest extends DatabaseTestCase
 
         self::assertNotSame($context, $nextRequestContext);
         self::assertNull($nextRequestContext->authorizationCodeId());
+    }
+
+    public function test_it_registers_the_client_policy_and_custom_role_permissions(): void
+    {
+        FakePelicanRole::reset();
+        $container = $this->capsule->getContainer();
+        $gate = new Gate($container, static fn (): mixed => null);
+        $container->instance(GateContract::class, $gate);
+
+        $this->registerProvider();
+
+        self::assertInstanceOf(OAuthClientPolicy::class, $gate->getPolicyFor(OAuthClient::class));
+        self::assertSame(
+            ['viewList', 'view', 'create', 'update', 'delete'],
+            FakePelicanRole::$customPermissions['oauthClient'] ?? null,
+        );
+        self::assertArrayHasKey('oauthClient', FakePelicanRole::$customModelIcons);
     }
 
     private function registerProvider(?bool $allowLoopbackHttp = null, int $retentionSeconds = 7200): Container

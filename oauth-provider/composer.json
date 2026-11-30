@@ -53,7 +53,7 @@
     "scripts": {
         "test": "@php phpunit",
         "lint": "@php vendor/bin/pint --test",
-        "analyse": "@php vendor/bin/phpstan analyse --level=max --memory-limit=512M --autoload-file=tests/bootstrap.php src/Console src/Entities src/Repositories src/Grant src/Providers src/Services src/ResponseTypes src/Contracts src/Exceptions src/Http"
+        "analyse": "@php vendor/bin/phpstan analyse --level=max --memory-limit=512M --autoload-file=tests/bootstrap.php src/Console src/Entities src/Repositories src/Grant src/Providers src/Services src/ResponseTypes src/Contracts src/Exceptions src/Http src/Policies"
     },
     "config": {
         "allow-plugins": {},

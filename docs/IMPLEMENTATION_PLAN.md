@@ -222,24 +222,32 @@ Research completed on 2026-11-28:
 
 ## Phase 6 — Filament administration
 
-**Status: pending**
+**Status: implementation, automated acceptance verification, and independent review remediation complete; not production-ready**
 
 ### Work
 
-- [ ] Add client resource, form schema, table, and pages.
-- [ ] Register `oauthClient` custom permissions and icon.
-- [ ] Add `OAuthClientPolicy`.
-- [ ] Add one-time secret display after creation.
-- [ ] Add secret rotation action with explicit token revocation warning.
-- [ ] Add redirect URI and scope editing with server-side validation.
+- [x] Add client resource, form schema, table, and pages.
+- [x] Register `oauthClient` custom permissions and icon.
+- [x] Add `OAuthClientPolicy`.
+- [x] Add one-time secret display after creation.
+- [x] Add secret rotation action with explicit token revocation warning.
+- [x] Add redirect URI and scope editing with server-side validation.
 
 ### Acceptance criteria
 
-- Only authorized administrators can list, view, create, update, or delete clients.
-- Root administrators retain normal access.
-- Client secrets are never rendered again after creation.
-- Secret rotation invalidates tokens according to documented behavior.
-- Filament tests verify authorization, validation, and secret visibility rules.
+- [x] Only authorized administrators can list, view, create, update, or delete clients.
+- [x] Root administrators retain normal access.
+- [x] Client secrets are never rendered again after creation.
+- [x] Secret rotation invalidates tokens according to documented behavior.
+- [x] Filament tests verify authorization, validation, and secret visibility rules.
+
+### Verification (2026-11-30)
+
+- Windows/PHP 8.2.12: 587 tests, 4,977 assertions, five expected platform skips. Linux/PHP 8.5.13 with the same Laravel 12/Testbench Core 10 harness: 587 tests, 4,984 assertions, no skips. Pint passes 151 PHP files; maximum-level PHPStan reports no errors across 70 analyzed source files; strict Composer validation, locked dependency audit, syntax checks, and `git diff --check` pass.
+- Real Pelican `v1.0.0-rc.4` (Laravel 13.43.0, Filament 5.11.4, PHP 8.5.13) harnesses pass for resource/permission/policy registration, real-role authorization including root-admin bypass, one-time secret creation and notification, rotation revocation scoped to the rotated client, create/edit page delegation and validation mapping, rotation-action behavior, and form/table schema construction with no secret exposure. Admin routes register under `admin/oauth-clients`; the installed manifest is preserved and the plugin stays enabled.
+- Rotation behavior is documented in `ARCHITECTURE.md` and `THREAT_MODEL.md`: rotating a confidential client's secret transactionally revokes all of that client's token families, access tokens, refresh tokens, and pending authorization codes; public or revoked clients cannot rotate.
+- The host PHPStan analyzer excludes `src/Filament` because Filament 5 requires PHP 8.4+; the real-Pelican harnesses provide the target-runtime evidence for that layer. Real-browser validation remains unavailable and is not claimed.
+- Independent review returned **With fixes** (no Critical findings). Remediation: name/description limits now count characters (`mb_strlen`) to match Filament and MySQL semantics, with a multibyte regression; create/edit pages fail closed on tampered non-string/non-array/non-boolean input instead of type-juggling casts; the edit action is hidden for revoked clients; the redundant scopes separator was removed; the rotation modal, architecture, and threat model now state the bounded in-flight issuance race (surviving access tokens expire within one hour; refresh requires the new secret) instead of an absolute revocation guarantee; and the one-time-secret documentation now describes Filament's cache-backed notification transit instead of claiming the secret is never stored. Issuance-side locked credential re-verification is tracked as Phase 8 work. SQLite unit tests cannot exercise `lockForUpdate` semantics; the real-database harnesses cover rotation revocation but not concurrent issuance timing.
 
 ## Phase 7 — Commands, scheduling, and maintenance
 
@@ -271,6 +279,7 @@ Research completed on 2026-11-28:
 - [ ] Verify MFA and guest redirect behavior.
 - [ ] Verify OIDC discovery/JWKS/UserInfo with an independent client.
 - [ ] Exercise code exchange, refresh rotation, reuse detection, and revocation end to end.
+- [ ] Re-verify client credentials under a row lock inside token issuance to close the bounded secret-rotation race window documented in Phase 6.
 - [ ] Run Composer audit, Pint, PHPStan/Larastan where configured, and secret scanning.
 - [ ] Complete an independent security review of the final diff.
 

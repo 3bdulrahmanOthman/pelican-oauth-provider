@@ -284,6 +284,21 @@ These results do not verify HTTP routes, consent, sessions, MFA, Filament resour
 - A fresh independent re-review of the complete Phase 5 diff returned **Approve** with no Critical or Important findings; its only code-related Minor finding (optional discovery-metadata completeness) is deferred as a non-blocking interoperability follow-up. Real-browser consent, login/session, MFA, console-error, and network validation remain unavailable because Qoder's Browser surface did not attach and the Playwright connector disconnected before completing the flow; the HTTP-kernel result is not browser evidence.
 - The PHP 8.2 host cannot run Testbench Core 11, which requires PHP 8.3+ and Laravel 13. The project retains the existing PHP 8.2/Laravel 12 harness for local compatibility and uses the real Pelican Laravel 13 container for target-runtime evidence. A separate Testbench 11 lane was not added because it cannot run on the development host and would duplicate the target-runtime lane without adding Pelican-specific middleware, Filament, or browser coverage.
 
+## Phase 6 verification (2026-11-30)
+
+### Isolated local checks
+
+- Windows/PHP 8.2.12: 587 tests, 4,977 assertions, and five expected platform skips. Linux/PHP 8.5.13 with the same Laravel 12/Testbench Core 10 harness inside the Pelican image: 587 tests and 4,984 assertions with no skips.
+- Pint passes 151 PHP files; maximum-level PHPStan reports no errors across 70 analyzed source files (the Filament layer is excluded from the host analyzer because Filament 5 cannot load on PHP 8.2); strict Composer validation, locked dependency audit, PHP syntax checks, and `git diff --check` pass.
+- New standalone coverage: client administration creation/update/rotation validation, secret hashing and one-time return, transactional rotation rollback, rotation revocation scoped to the rotated client, policy-to-permission mapping with root-admin bypass and no cross-user leakage, provider registration of the policy/permissions/icon, and the administration binding honoring `allow_loopback_http`.
+
+### Live Pelican checks
+
+- Two temporary bootstrapped harnesses inside the authorized Pelican `v1.0.0-rc.4` PHP 8.5.13 image (Laravel 13.43.0, Filament 5.11.4) pass all checks: admin-panel resource and plugin discovery, real `Role::getPermissionList()`/`getModelIcon()` registration, Gate policy registration, root-admin access, restricted-role denial and granted-permission behavior (including `rotateSecret` mapping to the update permission), service creation with hash-only storage, rotation revoking the client's codes/access/refresh tokens while sparing another client, create-page delegation and one-time secret notification, validation-error field mapping, edit-page delegation and revoked-client guard, rotation-action configuration/visibility/closure, and real form/table schema construction (no secret fields or columns, immutable `confidential` flag on edit).
+- Admin routes register as `admin/oauth-clients`, `admin/oauth-clients/create`, and `admin/oauth-clients/{record}/edit`; the installed plugin manifest is preserved and the plugin remains enabled after synchronization.
+- The harnesses are local research tooling and are not committed. They do not prove real-browser rendering, Livewire network behavior, session/MFA interaction in a browser, or release readiness; browser validation remains unavailable.
+- Review remediation adds a multibyte character-length regression, fail-closed page input guards, revoked-client edit visibility, and corrected rotation/notification documentation. SQLite unit tests cannot exercise `lockForUpdate` semantics, and no test claims to cover concurrent issuance during rotation; the bounded race window is documented as a Phase 8 hardening item.
+
 ## Known environment limitation
 
 The original development host has PHP 8.2.12. It can run isolated tests and syntax checks, but it cannot execute Pelican, Filament 5, Laravel 13, or full integration tests that require PHP 8.4+. The Phase 2 live checks were run separately in a Pelican Docker container with PHP 8.5.13; do not infer later-phase integration results from the host unit suite.
