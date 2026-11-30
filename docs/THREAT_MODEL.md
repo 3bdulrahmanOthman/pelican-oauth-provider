@@ -39,6 +39,10 @@
 | Register one unsafe URI among safe URIs | Validate the complete stored array; reject the client when any registration violates policy |
 | Read private keys from disk or backup | Encrypt with Laravel `Crypt`; restrictive filesystem permissions; exclude key directory from source and packages |
 | Leak secrets through logs or UI | Never log sensitive values; one-time secret display; no secret columns in Filament tables |
+| Manage OAuth clients without authorization | `OAuthClientPolicy` plus Pelican `oauthClient` role permissions on every resource action; rotation requires the update permission; root-admin bypass is Pelican's existing behavior |
+| Keep using tokens after a client secret rotation | Rotation locks the client row and transactionally revokes the client's token families, access tokens, refresh tokens, and pending authorization codes; a request already in flight with the old secret can complete, but surviving access tokens expire within one hour and surviving refresh tokens require the new secret |
+| Recover a stored client secret from the panel | Hash-only storage, hidden hash attribute, one-time plaintext display, no secret form fields or table columns |
+| Read a one-time secret from notification storage | The secret transits Filament's cache-backed mailbox under a session-scoped key only until the next request consumes it; use hardened cache/session drivers, restrict administrator access, and dismiss the persistent notification after copying |
 | Brute-force token/client credentials | Strict endpoint throttles, high-entropy values, generic errors |
 | Run stale consent after account/client changes | Expiry, user/client validation, revocation checks, and request binding |
 | Treat unverified email as verified | Never emit `email_verified: true` without a trustworthy Pelican source |

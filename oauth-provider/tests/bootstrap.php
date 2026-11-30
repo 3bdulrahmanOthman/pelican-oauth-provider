@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 use PanelAuth\OAuthProvider\Tests\Support\FakePelicanMfaMiddleware;
+use PanelAuth\OAuthProvider\Tests\Support\FakePelicanRole;
 use PanelAuth\OAuthProvider\Tests\Support\PelicanUser;
 
 $autoloaders = [
@@ -46,4 +47,8 @@ if (! class_exists('App\\Models\\User')) {
 
 if (! class_exists('App\\Http\\Middleware\\RequireTwoFactorAuthentication')) {
     class_alias(FakePelicanMfaMiddleware::class, 'App\\Http\\Middleware\\RequireTwoFactorAuthentication');
+}
+
+if (! class_exists('App\\Models\\Role')) {
+    class_alias(FakePelicanRole::class, 'App\\Models\\Role');
 }

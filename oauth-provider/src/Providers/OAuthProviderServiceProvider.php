@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace PanelAuth\OAuthProvider\Providers;
 
+use App\Models\Role;
 use DateInterval;
 use Illuminate\Auth\Events\CurrentDeviceLogout;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
@@ -31,6 +33,8 @@ use PanelAuth\OAuthProvider\Grant\SecureAuthCodeGrant;
 use PanelAuth\OAuthProvider\Grant\SecureRefreshTokenGrant;
 use PanelAuth\OAuthProvider\Http\Middleware\PrepareOAuthAuthorization;
 use PanelAuth\OAuthProvider\Http\Psr7HttpAdapter;
+use PanelAuth\OAuthProvider\Models\OAuthClient;
+use PanelAuth\OAuthProvider\Policies\OAuthClientPolicy;
 use PanelAuth\OAuthProvider\Repositories\AccessTokenRepository;
 use PanelAuth\OAuthProvider\Repositories\AuthCodeRepository;
 use PanelAuth\OAuthProvider\Repositories\ClientRepository;
@@ -43,11 +47,14 @@ use PanelAuth\OAuthProvider\Services\JwtKeyService;
 use PanelAuth\OAuthProvider\Services\JwtTokenService;
 use PanelAuth\OAuthProvider\Services\LeaguePayloadKey;
 use PanelAuth\OAuthProvider\Services\OAuthAuthenticationTime;
+use PanelAuth\OAuthProvider\Services\OAuthClientAdministration;
 use PanelAuth\OAuthProvider\Services\OAuthClientSecret;
 use PanelAuth\OAuthProvider\Services\OAuthContext;
+use PanelAuth\OAuthProvider\Services\OAuthReplayRevocationService;
 use PanelAuth\OAuthProvider\Services\OAuthTokenExchange;
 use PanelAuth\OAuthProvider\Services\PkceValidator;
 use PanelAuth\OAuthProvider\Services\RedirectUriValidator;
+use PanelAuth\OAuthProvider\Services\ScopeRegistry;
 use PanelAuth\OAuthProvider\Services\TokenFamilyService;
 use RuntimeException;
 
@@ -77,6 +84,21 @@ final class OAuthProviderServiceProvider extends ServiceProvider
             return new ClientRepository(
                 $app->make(OAuthClientSecret::class),
                 $app->make(RedirectUriValidator::class),
+                $allowLoopbackHttp,
+            );
+        });
+        $this->app->bind(OAuthClientAdministration::class, function (Container $app): OAuthClientAdministration {
+            $allowLoopbackHttp = data_get($app->make('config'), 'oauth-provider.allow_loopback_http', false);
+
+            if (! is_bool($allowLoopbackHttp)) {
+                throw new InvalidArgumentException('The OAuth provider loopback redirect configuration must be a boolean.');
+            }
+
+            return new OAuthClientAdministration(
+                $app->make(OAuthClientSecret::class),
+                $app->make(RedirectUriValidator::class),
+                $app->make(ScopeRegistry::class),
+                new OAuthReplayRevocationService($app->make(TokenFamilyService::class)),
                 $allowLoopbackHttp,
             );
         });
@@ -139,6 +161,15 @@ final class OAuthProviderServiceProvider extends ServiceProvider
 
             return new EncryptedKeyStore($directory, $app->make(KeyEncryptor::class), $rsaBits);
         });
+
+        if ($this->app->bound(Gate::class)) {
+            $this->app->make(Gate::class)->policy(OAuthClient::class, OAuthClientPolicy::class);
+        }
+
+        if (class_exists(Role::class)) {
+            Role::registerCustomDefaultPermissions('oauthClient');
+            Role::registerCustomModelIcon('oauthClient', 'tabler-key');
+        }
     }
 
     private function createAuthorizationServer(Container $app): AuthorizationServer

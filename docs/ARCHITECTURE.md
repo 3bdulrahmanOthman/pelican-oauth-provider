@@ -28,7 +28,7 @@ The first release supports only these scopes:
 ### Plugin and providers
 
 - `OAuthProviderPlugin` implements Filament's plugin contract.
-- `OAuthProviderServiceProvider` registers League/security bindings, the consent view namespace, and disabled-only maintenance commands. Filament resources, permissions, and policies remain Phase 6 work.
+- `OAuthProviderServiceProvider` registers League/security bindings, the consent view namespace, disabled-only maintenance commands, the `OAuthClientPolicy`, Pelican `oauthClient` role permissions/icon, and the client administration service.
 - `RouteServiceProvider` explicitly registers plugin routes.
 - Public OAuth routes do not use Pelican's global `api` group because it includes `auth:sanctum`.
 
@@ -42,6 +42,15 @@ The first release supports only these scopes:
 - `OAuthTokenExchange`: one outer exchange transaction plus a separate durable replay-revocation transaction after failure.
 - `TokenFamilyService`: family ownership checks, issuance anchors, and durable family locks.
 - `OAuthReplayRevocationService`: deterministic multi-family locking and revocation of known authorization codes and all affected tokens.
+
+### Client administration
+
+- `OAuthClientAdministration` is the single server-side entry point for creating, updating, and rotating clients. It validates names, descriptions, the complete redirect-URI set, and scopes before any write, and it is bound in the container with the same `oauth-provider.allow_loopback_http` policy as the League client repository.
+- `OAuthClientPolicy` maps `viewAny`, `view`, `create`, `update`, `delete`, `deleteAny`, and `rotateSecret` to Pelican's space-separated role permissions (`viewList oauthClient`, `view oauthClient`, `create oauthClient`, `update oauthClient`, `delete oauthClient`). `rotateSecret` requires the update permission. Pelican's root-administrator `Gate::before` bypass continues to apply.
+- The provider registers the permissions and the `tabler-key` model icon through `Role::registerCustomDefaultPermissions('oauthClient')` and `Role::registerCustomModelIcon('oauthClient', 'tabler-key')`; no Pelican core file is modified.
+- The Filament admin resource (`admin/oauth-clients`) exposes list, create, and edit pages. The form edits name, description, redirect URIs, and scopes; the `confidential` flag is immutable after creation (disabled and not dehydrated on edit). Tables and forms never contain a secret field or column.
+- Plaintext client secrets exist only in the return value of `create()` and `rotateSecret()`. The create page and rotation action show the value once in a persistent warning notification. The secret is never written to the client record, never logged, and never re-rendered by a form or table. Filament delivers the notification through its server-side mailbox: the serialized notification transits the configured cache store under a session-scoped key until the next request renders and consumes it, and a persistent notification remains in the administrator's browser DOM until dismissed. Operators should use hardened cache/session drivers and copy-then-dismiss the secret promptly.
+- Rotating a confidential client's secret is transactional: it locks the client row, replaces the secret hash, and revokes the token families, access tokens, refresh tokens, and unrevoked authorization codes belonging to that client through `OAuthReplayRevocationService`. Other clients are unaffected. Public or revoked clients cannot rotate. The guarantee is bounded: token issuance authenticates the client before its own transaction and does not re-verify the secret under a row lock, so a request already in flight with the old secret can complete after rotation commits. Any surviving access token expires within one hour, and surviving refresh tokens are unusable because refresh requires the new secret. Closing this window with issuance-side locked re-verification is tracked as Phase 8 work.
 
 ### League integration
 
