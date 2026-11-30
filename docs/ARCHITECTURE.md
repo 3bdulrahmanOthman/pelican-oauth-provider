@@ -28,9 +28,9 @@ The first release supports only these scopes:
 ### Plugin and providers
 
 - `OAuthProviderPlugin` implements Filament's plugin contract.
-- `OAuthProviderServiceProvider` currently registers repository/security bindings and configuration; permissions, views, and translations are planned.
-- A future `RouteServiceProvider` will explicitly register plugin routes.
-- Planned public OAuth routes will not use Pelican's global `api` group because it includes `auth:sanctum`.
+- `OAuthProviderServiceProvider` registers League/security bindings, the consent view namespace, and disabled-only maintenance commands. Filament resources, permissions, and policies remain Phase 6 work.
+- `RouteServiceProvider` explicitly registers plugin routes.
+- Public OAuth routes do not use Pelican's global `api` group because it includes `auth:sanctum`.
 
 ### Security services
 
@@ -50,7 +50,7 @@ The first release supports only these scopes:
 - Secure authorization-code and refresh-token grants preflight durable replay state before League's encrypted-payload expiry checks. Authorization-code redemption first validates confidential-client authentication when applicable, payload/client binding, exact redirect binding, and mandatory S256 proof, so an unauthenticated public-client replay cannot revoke a family without valid proof. Both grants enforce `state`/S256 as applicable and use exact string redirect matching rather than League's loopback-port relaxation.
 - Refresh tokens expire after thirty calendar days (`P30D`), not League's default one-month interval.
 - `OidcBearerTokenResponse` adds a five-minute ID token only for validated initial authorization-code context containing `openid`. Refresh responses omit it, and sensitive responses use `Cache-Control: no-store`.
-- Laravel request/response conversion with parsed form bodies remains Phase 5 work.
+- Laravel converts strict form-encoded token and revocation requests into PSR-7 messages for League; public OAuth routes do not inherit Pelican's authenticated `api` middleware group.
 
 ### Request-scoped exchange state
 
@@ -58,24 +58,28 @@ The first release supports only these scopes:
 
 - Authorization-code identifier.
 - Authorization nonce.
-- Authentication time.
+- Trusted web-login authentication time, when one was recorded for the authenticated Pelican user.
 - Refresh-family identifier.
 - Pending family and authorization-code revocation after replay detection.
+
+`OAuthAuthenticationTime` records the current Pelican web-login timestamp from Laravel's `Login` event and binds it to the authenticated user in the session. It is cleared on logout and current-device logout. Authorization uses this value for `max_age` and the initial ID token's `auth_time`; it never infers authentication time from session activity, consent creation, user updates, or passkey use. `prompt=login` and `max_age=0` require reauthentication, while nonzero `max_age` rejects stale or missing timestamps. A valid `id_token_hint` must match the client and, when a user is already authenticated, that user's immutable UUID; it never replaces the authenticated identity. The authorization route recovers the raw nonce from the original query string because Laravel trims query parameters in global middleware; validation and ID-token issuance preserve the exact client value.
 
 Stored redirect arrays are validated as a complete set against the same policy used at registration; one unsafe URI makes the client unusable. HTTPS is allowed, while loopback HTTP requires the explicit `oauth-provider.allow_loopback_http` development setting, which defaults to `false`.
 
 The context prevents token persistence from relying on request parameters that League no longer exposes after a grant has validated them.
 
-## Planned authorization flow
+## Authorization flow
 
-1. The external client redirects the user to `/oauth/authorize` with client ID, exact redirect URI, `response_type=code`, `state`, PKCE challenge, and scopes.
-2. The plugin validates the request and registered client.
-3. Pelican authenticates the browser and enforces configured MFA.
+1. The external client redirects the user to `/oauth/authorize` with client ID, exact redirect URI, `response_type=code`, `state`, PKCE challenge, and scopes. GET and form-encoded POST are supported; POST requests require an `Origin` exactly matching the validated redirect URI origin and reject query/form mixing.
+2. The plugin validates the request and registered client. Authorization errors redirect only when League has already validated the client redirect URI; the original `state` is retained and only a generic error code is returned. Errors before redirect validation remain direct generic JSON responses.
+3. Pelican authenticates the browser and enforces configured MFA. `prompt=none` returns `login_required` or `consent_required` without rendering UI. When login or reauthentication is required, the plugin stores a bounded, expiring, fingerprinted resume record in the session and redirects to Pelican login with only a random one-time resume handle. An authenticated GET that requires reauthentication first renders a confirmation page; only its CSRF-protected POST logs out the current device. Authorization POST may log out directly only after strict Origin validation. The login URL contains no client ID, state, nonce, PKCE value, or other OAuth form data. After login, the handle restores the original request; a resumed POST becomes an opaque GET after its Origin was already validated.
 4. The plugin displays a consent screen with client name, redirect URI, and requested scopes.
-5. On approval, a short-lived request record is bound to the user, client, request fingerprint, and expiry.
+5. On approval, a short-lived request record is bound to the user, client, request fingerprint, trusted authentication time, and expiry.
 6. League issues an opaque authorization code and redirects to the exact registered URI with `state`.
 7. The client exchanges the code at `/oauth/token`, authenticating as a confidential client when applicable and always supplying the PKCE verifier.
-8. The plugin atomically consumes the code and issues an access token, rotating refresh token, and optional ID token.
+8. The plugin atomically consumes the code and issues an access token, rotating refresh token, and optional ID token. The initial ID token includes `auth_time` only when a trusted web-login timestamp was recorded.
+
+`claims`, Request Objects (`request`), and `request_uri` are uniformly rejected, and discovery advertises them as unsupported. Authorization resumes are bounded to ten pending records per session, expire with the consent lifetime, are fingerprinted, optionally user-bound, and are consumed through an atomic cache marker. Guest resume records intentionally have no user binding; authenticated reauthentication records are bound to the immutable Pelican user UUID.
 
 ## Token exchange flow
 
@@ -85,18 +89,27 @@ The context prevents token persistence from relying on request parameters that L
 - Reuse of a revoked refresh token revokes the complete token family.
 - Replay revocation is applied after the failed transaction so it is not rolled back.
 - Refresh responses do not include a new ID token.
+- RFC 7009 revocation returns empty HTTP 200 for valid, unknown, unusable, already-revoked, and cross-client tokens. A cross-client presentation is ignored without disclosing token ownership or changing any token or family state.
 
-## Planned route middleware
+## Route middleware
 
 | Route group | Middleware policy |
 | --- | --- |
-| Authorization and consent | `web`, `auth:web`, CSRF, Pelican MFA, throttle, security headers |
+| Authorization and consent | `web`, `auth:web`, CSRF, Pelican MFA, throttle, security headers; authorization recovers the exact raw nonce before validation, validates POST `Origin`, and uses opaque one-time resume handles for login/reauthentication; reauthentication confirmation is a separate CSRF-protected POST |
 | Discovery and JWKS | Stateless, throttle, security headers, short public cache |
-| Token and revocation | Stateless, strict throttle, security headers, `no-store` |
-| UserInfo | Stateless, strict throttle, security headers, `no-store` |
-| All plugin routes | Disabled-state guard returning 404 when OAuth is disabled |
+| Token and revocation | Stateless, strict throttle, security headers, `no-store`, form-body credentials only |
+| UserInfo | Stateless, strict throttle, security headers, `no-store`, empty-body policy |
+| All plugin routes | Disabled-state guard returning 404 when OAuth is disabled; enabled routes enforce early request bounds |
 
-Plugin route names must not match `*auth.*`, because Pelican's MFA middleware intentionally bypasses routes with that pattern.
+Cache prevention wraps the disabled-state guard for every sensitive route, so authorization, consent, token, revocation, UserInfo, and their error responses remain `no-store` even when the provider is disabled. Discovery and JWKS remain publicly cacheable.
+
+The issuer's first path segment cannot be Pelican's `remote` or `daemon` prefix, including case and percent-encoded variants. Pelican rc.4 exempts those prefixes from CSRF verification, so allowing them would place consent beneath a CSRF exclusion. Reserved names remain valid below a non-reserved issuer root, such as `/identity/remote`.
+
+Before route throttling and protocol processing, enabled plugin routes reject raw query strings larger than 65,536 bytes (64 KiB), declared or actual bodies larger than 32,768 bytes (32 KiB), non-numeric or oversized `Content-Length`, or more than 32 combined raw query and supported form parameters. Bounds use the original `QUERY_STRING`, raw request content, and parsed form counts rather than Laravel's transformed query bag. UserInfo rejects GET bodies and all POST content, parsed form input, and uploads while allowing an empty POST. Bound failures return generic `invalid_request` JSON with `Cache-Control: no-store, private`. PHP and web-server request-line, body-size, upload, and input-variable limits remain defense in depth.
+
+Pending authorization consent records are capped at ten per session after malformed and expired records are pruned. An eleventh request receives generic `invalid_request` without evicting existing records; consuming or expiring a record restores capacity.
+
+Plugin route names must not match `*auth.*`, because Pelican's MFA middleware intentionally bypasses routes with that pattern. When OAuth is disabled at boot, guarded routes register at the root without constructing or validating `Issuer`, so malformed issuer configuration cannot prevent the panel from booting. Enabling OAuth requires a valid issuer and refreshed application/route configuration.
 
 ## Data model
 
@@ -132,7 +145,8 @@ Stores JWT metadata, never the raw token:
 - Scopes.
 - Expiry and revocation state.
 - Authorization-code and refresh-family links.
-- Nonce and authentication time needed for ID-token issuance.
+
+Trusted web-login authentication time is persisted on the authorization code and carried into initial ID-token issuance through request-scoped `OAuthContext`; access-token rows do not duplicate it.
 
 ### `oauth_provider_refresh_tokens`
 
@@ -187,6 +201,14 @@ The active pointer contains only the key ID and update time. Rotation creates an
 JWKS contains only public RSA parameters, `kid`, `use=sig`, and `alg=RS256`. Retired keys remain available until the retention window expires; the default is 7200 seconds and the minimum is 3660 seconds, covering the one-hour access-token lifetime plus clock skew. Pruning never removes the active key, and JWKS enumeration shares the pruning lock so concurrent deletion cannot make an export fail midway.
 
 `AccessTokenRepository` selects the active key when constructing each token entity. The entity preserves that first private-key snapshot because League reapplies the authorization server's startup key immediately afterward. A rotation during issuance therefore produces a token whose `kid` and signature both refer to the same retained key snapshot. Access-token validation also requires the token's refresh family to belong to the same client and user recorded on the token.
+
+### Application-key rotation
+
+Laravel `APP_PREVIOUS_KEYS` provides decryption continuity for plugin signing-key records and other supported Pelican encrypted data during an application-key transition. Laravel encrypts new values only with the current `APP_KEY`. `oauth-provider:reencrypt-signing-keys` runs only while the provider is disabled, takes the key-store lock, validates every private/public RSA pair, and atomically rewrites each private-key field under the current application key. Public JWKs, key IDs, timestamps, and the active pointer do not change. A partial failure is retryable while previous keys remain configured.
+
+League's opaque authorization-code and refresh-token payload key is derived directly from the current `APP_KEY` using HKDF-SHA256 and the domain `pelican-oauth-provider/league-payload-key/v1`. It has no previous-key fallback: changing `APP_KEY` intentionally invalidates those payloads. Before rotation, the disabled-only `oauth-provider:invalidate-grants` command transactionally revokes outstanding authorization codes, access tokens, refresh tokens, and token families without revoking administrator-managed client registrations. Existing JWT signatures remain tied to retained RSA keys, but database revocation and expiry still determine usability.
+
+Application-key rotation requires a maintenance window, protected database/key-directory backups, process restarts, previous-key configuration, signing-key re-encryption, fresh-flow verification, and eventual retirement of the old key after unrelated Pelican encrypted data has transitioned. The full operator procedure is in `SECURITY.md`.
 
 ## Error handling
 

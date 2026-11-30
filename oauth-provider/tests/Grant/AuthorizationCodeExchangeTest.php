@@ -45,7 +45,7 @@ final class AuthorizationCodeExchangeTest extends LeagueServerTestCase
         self::assertSame(['openid', 'profile'], $accessToken->scopes);
         self::assertSame(['openid', 'profile'], $refreshToken->scopes);
         self::assertSame('nonce-value', $accessToken->nonce);
-        self::assertNotNull($accessToken->authenticated_at);
+        self::assertNull($accessToken->authenticated_at);
         self::assertFalse($accessToken->isRevoked());
         self::assertTrue($refreshToken->isUsable());
     }

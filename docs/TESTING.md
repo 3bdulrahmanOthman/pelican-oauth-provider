@@ -50,7 +50,29 @@ Run against the database engine used by the target Pelican installation. These t
 - Expiry and pruning queries.
 - Cascade behavior for deleted clients and users.
 
-### 4. Pelican integration tests
+### 4. HTTP harness tests
+
+Run with the PHP 8.2 development lane and Orchestra Testbench Core. These tests exercise real Laravel routing, session, CSRF, authentication, middleware, controller, response, and exception behavior against the plugin providers:
+
+```bash
+cd oauth-provider
+vendor/bin/phpunit tests/Http
+```
+
+They cover discovery, JWKS, authorization, consent, token exchange, revocation, UserInfo, disabled-state handling, cache headers, generic errors, throttling, and request bounds. This Laravel 12/Testbench lane is not a substitute for PHP 8.4+ Pelican integration on Laravel 13 or real-browser consent/session/MFA validation.
+
+### 5. Maintenance command and application-key rotation tests
+
+Run the real console commands and encrypted key store through the HTTP harness's Laravel container:
+
+```bash
+cd oauth-provider
+vendor/bin/phpunit tests/Console
+```
+
+These tests verify that both commands refuse to run while OAuth is enabled, grant invalidation is transactional and idempotent, client registrations survive, active and retired signing keys re-encrypt through `APP_PREVIOUS_KEYS`, public JWKs and key metadata remain unchanged, keys still load after the previous key is removed, and decryption fails closed without required key material. They also prove that changing the application key changes League's HKDF-derived payload key and prevents old opaque ciphertext from decrypting. As with the HTTP lane, this does not replace target Pelican runtime verification.
+
+### 6. Pelican integration tests
 
 Require a real Pelican development installation running PHP 8.4 or 8.5. Pelican deliberately skips plugin loading in its default unit-test mode, so plugin integration requires explicit bootstrap or an installed development panel.
 
@@ -62,12 +84,15 @@ Verify:
 - Custom permissions and policy enforcement.
 - Guest redirect to Pelican login.
 - CSRF and MFA enforcement.
-- Disabled-state 404 behavior.
+- Disabled-state 404 behavior, including successful panel boot with OAuth disabled and a malformed issuer.
 - Public routes not inheriting `auth:sanctum`.
 - Session binding and consent expiry.
 - Commands and scheduled pruning.
+- Disabled-only grant invalidation and signing-key re-encryption command registration.
+- `APP_PREVIOUS_KEYS` continuity, unchanged JWKS/key metadata, and a fresh OAuth flow during application-key rotation.
+- Intentional rejection of old League-encrypted codes and refresh tokens after application-key rotation.
 
-### 5. End-to-end protocol tests
+### 7. End-to-end protocol tests
 
 Use an independent OAuth/OIDC client, not only internal helpers:
 
@@ -79,6 +104,7 @@ Use an independent OAuth/OIDC client, not only internal helpers:
 - Rotate refresh tokens.
 - Detect refresh replay and revoke the family.
 - Revoke access and refresh tokens.
+- Present valid access and refresh tokens to a different authenticated client and verify empty HTTP 200 with no revocation side effects.
 - Verify token responses are not cacheable.
 
 ## Required security test cases
@@ -89,6 +115,17 @@ Use an independent OAuth/OIDC client, not only internal helpers:
 - Reject userinfo, fragments, control characters, backslashes, malformed URLs, and non-loopback HTTP.
 - Accept explicit loopback HTTP development URIs.
 - Reject path, host, scheme, port, and query mismatches at authorization time.
+- Redirect a post-validation `invalid_scope` error to the exact registered URI with the original `state`, no hint, and no raw scope; keep pre-validation redirect errors direct.
+
+### Request bounds and consent state
+
+- Reject raw query strings over 65,536 bytes and more than 32 raw query parameters before route throttling.
+- Reject actual or declared bodies over 32,768 bytes, non-numeric or oversized `Content-Length`, and more than 32 combined raw query/form parameters before token throttling.
+- Return generic `invalid_request` JSON with `Cache-Control: no-store, private` for bound failures.
+- Reject UserInfo GET bodies, non-empty POST bodies, parsed form input, and uploads while preserving an empty POST.
+- Accept UserInfo credentials only through the Bearer authorization header, not query or form parameters.
+- Cap pending consent records at ten per session, preserve all existing records on rejection, and restore capacity after consumption or expiry.
+- Send genuinely empty UserInfo GET requests in tests; Laravel's `getJson()` helper supplies a literal `[]` body and therefore exercises the rejection policy.
 
 ### PKCE
 
@@ -146,7 +183,7 @@ composer validate --strict
 composer audit --locked
 ```
 
-Also run PHP syntax checks over all plugin PHP files. The configured PHPStan command covers `src/Entities`, `src/Repositories`, `src/Grant`, `src/Providers`, `src/Services`, `src/Contracts`, and `src/Exceptions`; Eloquent models and migrations are verified by runtime database tests and syntax checks instead.
+Also run PHP syntax checks over all plugin PHP files. The configured maximum-level PHPStan command covers `src/Console`, `src/Entities`, `src/Repositories`, `src/Grant`, `src/Providers`, `src/Services`, `src/ResponseTypes`, `src/Contracts`, `src/Exceptions`, and `src/Http`; Eloquent models and migrations are verified by runtime database tests and syntax checks instead.
 
 ## Phase 2 verification (2026-11-29)
 
@@ -220,6 +257,32 @@ These results do not verify HTTP routes, consent, sessions, MFA, Filament resour
 - Access-token validation requires the refresh family to belong to the same client and user as the token.
 - The re-review's dangling active-pointer symlink finding is fixed by checking `is_link()` before missing-pointer recovery. Its regression failed on Linux before the fix and passes afterward; the full standalone suite and all 13 live checks were rerun on the final source.
 - Atomic writes are documented as reader-safe but not `fsync`-durable; power-loss guarantees remain an operational/storage concern.
+
+## Phase 5 verification (2026-11-30)
+
+### Isolated host checks
+
+- Windows/PHP 8.2.12 with Laravel 12/Testbench Core 10: 566 tests, 4,786 assertions, and five expected Windows-only skips covering two POSIX-permission tests and three symlink-privilege tests.
+- Pint passes all 141 PHP files. Maximum-level PHPStan reports no errors across 68 source files. Strict Composer validation, the locked dependency audit, PHP syntax checks, repository secret-pattern scans, and `git diff --check` pass. No dedicated secret-scanning service is configured in the repository; the scan checked tracked source and documentation for private-key blocks and credential-like assignments and found no matches.
+- These checks prove the plugin's standalone and Laravel 12 HTTP-harness behavior, not Pelican's Laravel 13 runtime or browser behavior.
+
+### Target Pelican checks
+
+- The release-manifest suite passes in the authorized Pelican `1.0.0-rc.4` container on Linux/PHP 8.5.13 using the plugin's Laravel 12/Testbench Core 10 development harness: 566 tests and 4,793 assertions, with no skips. This repeats the host harness on Linux/PHP 8.5 and removes the Windows-only skips; it is not itself a Laravel 13 test lane.
+- A temporary HTTP-kernel harness using Pelican's real Laravel `13.43.0` application, routes, session store, authentication guard, CSRF middleware, and MFA middleware verifies guest login redirect, session creation, MFA enforcement, consent rendering, missing-CSRF rejection, authorization-code issuance, token exchange, ID-token issuance, UserInfo, discovery/JWKS, revocation/family revocation, and disabled-state 404 responses.
+- The same harness verifies that `/remote`, `/daemon`, mixed-case and percent-encoded reserved issuer prefixes are rejected, `/identity/remote` remains valid, and all six sensitive disabled endpoint variants retain `Cache-Control` containing `no-store`. Pelican's global middleware may append additional cache directives; the security requirement is the presence of `no-store`.
+- A separate real-Pelican OIDC harness verifies form-encoded authorization POST, exact Origin validation, JSON/query-mixing rejection, `prompt=none`, `prompt=login`, CSRF-protected confirmation before authenticated GET reauthentication, fresh/stale/zero `max_age`, trusted ID-token `auth_time`, same-user/same-client `id_token_hint` binding, access-token hint rejection, opaque GET/POST reauthentication resumes, guest resumes with a null user binding, and uniform rejection of `claims`, `request`, and `request_uri`.
+- A separate real-console harness verifies command registration, enabled-mode refusal, transactional and idempotent grant invalidation, client preservation, `APP_PREVIOUS_KEYS` decryption, active/retired signing-key re-encryption, unchanged public JWKs and metadata, previous-key removal, intentional League opaque-payload invalidation, and database rollback.
+- The release manifest was used only for manifest tests, then the backed-up installed manifest with Pelican's `meta` object was restored before HTTP-kernel and console verification. Temporary harnesses and generated keys remain outside the repository and are not committed.
+
+### Review remediation and remaining limits
+
+- Reserved issuer prefixes are rejected because Pelican rc.4 excludes `remote/*` and `daemon/*` from CSRF verification. This prevents a supported issuer configuration from placing consent beneath that exclusion.
+- Cache prevention now wraps the disabled-state guard for sensitive routes, so disabled authorization, consent, token, revocation, and UserInfo responses cannot lose the required `no-store` policy.
+- OIDC interoperability remediation adds form-encoded authorization POST with strict Origin validation, `prompt`/`max_age` handling, a trusted session-bound web-login timestamp for `auth_time`, client/user-bound `id_token_hint` validation, and uniform rejection of unsupported `claims`, `request`, and `request_uri` parameters. Login and reauthentication redirects carry only a random one-time resume handle; original OAuth parameters remain in the session-backed record rather than the login URL.
+- Follow-up remediation preserves raw OAuth `state`/`nonce` bytes, accepts registered redirect URIs with query components during POST Origin checks, requires CSRF-protected confirmation before an authenticated GET logs out the current device, restricts token/revocation credentials to form bodies, rejects access tokens as ID-token hints, evicts resume records only when creating a new request, and corrects authentication-time storage documentation. Regression coverage includes whitespace-only state, invalid/expired/wrong-user resumes, confirmation CSRF failures, query-string credentials, and access-token hint rejection.
+- A fresh independent re-review of the complete Phase 5 diff returned **Approve** with no Critical or Important findings; its only code-related Minor finding (optional discovery-metadata completeness) is deferred as a non-blocking interoperability follow-up. Real-browser consent, login/session, MFA, console-error, and network validation remain unavailable because Qoder's Browser surface did not attach and the Playwright connector disconnected before completing the flow; the HTTP-kernel result is not browser evidence.
+- The PHP 8.2 host cannot run Testbench Core 11, which requires PHP 8.3+ and Laravel 13. The project retains the existing PHP 8.2/Laravel 12 harness for local compatibility and uses the real Pelican Laravel 13 container for target-runtime evidence. A separate Testbench 11 lane was not added because it cannot run on the development host and would duplicate the target-runtime lane without adding Pelican-specific middleware, Filament, or browser coverage.
 
 ## Known environment limitation
 

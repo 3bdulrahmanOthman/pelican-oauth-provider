@@ -143,7 +143,7 @@ abstract class DatabaseTestCase extends TestCase
             'redirect_uri' => 'https://client.example/callback',
             'scopes' => ['openid'],
             'nonce' => null,
-            'authenticated_at' => '2026-11-29 11:59:00',
+            'authenticated_at' => null,
             'expires_at' => '2026-11-29 12:01:00',
         ], $attributes);
     }
@@ -158,7 +158,7 @@ abstract class DatabaseTestCase extends TestCase
             'refresh_family_id' => '00000000-0000-4000-8000-000000000001',
             'scopes' => ['openid'],
             'nonce' => null,
-            'authenticated_at' => '2026-11-29 11:59:00',
+            'authenticated_at' => null,
             'expires_at' => '2026-11-29 13:00:00',
         ], $attributes);
     }

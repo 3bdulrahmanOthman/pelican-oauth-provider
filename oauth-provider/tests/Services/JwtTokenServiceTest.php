@@ -50,7 +50,7 @@ final class JwtTokenServiceTest extends DatabaseTestCase
     {
         parent::setUp();
 
-        $this->now = new DateTimeImmutable('2026-11-29 12:00:00');
+        $this->now = new DateTimeImmutable('2026-11-29 12:00:00 UTC');
         $this->directory = sys_get_temp_dir().'/pelican-oauth-provider-jwt-'.bin2hex(random_bytes(8));
         $this->keyService = new JwtKeyService(
             new EncryptedKeyStore($this->directory, new AuthenticatedTestKeyEncryptor, 2048),
@@ -167,7 +167,7 @@ final class JwtTokenServiceTest extends DatabaseTestCase
 
     public static function invalidTimeClaims(): array
     {
-        $now = new DateTimeImmutable('2026-11-29 12:00:00');
+        $now = new DateTimeImmutable('2026-11-29 12:00:00 UTC');
 
         return [
             'missing issued at' => [['iat' => null]],
@@ -386,16 +386,15 @@ final class JwtTokenServiceTest extends DatabaseTestCase
     {
         $userUuid = (string) Uuid::uuid4();
         $clientId = str_repeat('a', 43);
-        $authenticatedAt = $this->now->modify('-2 minutes');
-
-        $idToken = $this->service->issueIdToken($userUuid, $clientId, 'nonce-value', $authenticatedAt);
+        $idToken = $this->service->issueIdToken($userUuid, $clientId, 'nonce-value');
         $token = $this->parseToken($idToken);
 
         self::assertSame(self::ISSUER, $token->claims()->get('iss'));
         self::assertSame($userUuid, $token->claims()->get('sub'));
         self::assertSame([$clientId], $token->claims()->get('aud'));
+        self::assertSame('id_token', $token->claims()->get('token_type'));
         self::assertSame('nonce-value', $token->claims()->get('nonce'));
-        self::assertSame($authenticatedAt->getTimestamp(), $token->claims()->get('auth_time'));
+        self::assertFalse($token->claims()->has('auth_time'));
         self::assertSame(300, $token->claims()->get('exp')->getTimestamp() - $token->claims()->get('iat')->getTimestamp());
 
         $publicKey = $this->keyService->publicKey($token->headers()->get('kid'));
@@ -410,12 +409,76 @@ final class JwtTokenServiceTest extends DatabaseTestCase
         );
     }
 
+    public function test_it_includes_a_supplied_authentication_time_in_the_id_token(): void
+    {
+        $authTime = $this->now->getTimestamp() - 30;
+        $idToken = $this->service->issueIdToken(
+            (string) Uuid::uuid4(),
+            str_repeat('a', 43),
+            null,
+            $authTime,
+        );
+
+        self::assertSame($authTime, $this->parseToken($idToken)->claims()->get('auth_time'));
+    }
+
+    public function test_it_validates_an_id_token_hint_for_the_expected_client(): void
+    {
+        $clientId = str_repeat('a', 43);
+        $userUuid = (string) Uuid::uuid4();
+        $hint = $this->service->issueIdToken($userUuid, $clientId, 'hint-nonce');
+
+        self::assertSame($userUuid, $this->service->validateIdTokenHint($hint, $clientId));
+    }
+
+    public function test_it_rejects_an_access_token_as_an_id_token_hint(): void
+    {
+        [$clientId, $userUuid] = $this->makeIssuedToken();
+        $hint = $this->issueAccessToken($clientId, $userUuid);
+
+        $this->expectException(InvalidJwtException::class);
+
+        $this->service->validateIdTokenHint($hint, $clientId);
+    }
+
+    public function test_it_accepts_a_recently_expired_id_token_hint(): void
+    {
+        $clientId = str_repeat('a', 43);
+        $userUuid = (string) Uuid::uuid4();
+        $hint = $this->service->issueIdToken($userUuid, $clientId, 'hint-nonce');
+        $laterService = new JwtTokenService(
+            self::ISSUER,
+            $this->keyService,
+            $this->clock($this->now->modify('+6 minutes')),
+        );
+
+        self::assertSame($userUuid, $laterService->validateIdTokenHint($hint, $clientId));
+    }
+
+    #[DataProvider('invalidIdTokenHints')]
+    public function test_it_rejects_invalid_id_token_hints(string $token, string $clientId): void
+    {
+        $this->expectException(InvalidJwtException::class);
+
+        $this->service->validateIdTokenHint($token, $clientId);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function invalidIdTokenHints(): iterable
+    {
+        $now = new DateTimeImmutable('2026-11-29 12:00:00 UTC');
+        $clientId = str_repeat('a', 43);
+
+        yield 'malformed' => ['not-a-jwt', $clientId];
+        yield 'oversized' => [str_repeat('a', 16_385), $clientId];
+        yield 'wrong audience' => [$clientId, str_repeat('b', 43)];
+    }
+
     public function test_it_omits_the_id_token_nonce_when_none_was_supplied(): void
     {
         $idToken = $this->service->issueIdToken(
             (string) Uuid::uuid4(),
             str_repeat('a', 43),
-            null,
             null,
         );
 

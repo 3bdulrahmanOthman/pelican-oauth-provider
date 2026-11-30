@@ -4,16 +4,33 @@ declare(strict_types=1);
 
 namespace PanelAuth\OAuthProvider\Providers;
 
+use DateInterval;
+use Illuminate\Auth\Events\CurrentDeviceLogout;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Contracts\View\Factory;
+use Illuminate\Foundation\Http\Kernel;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
+use League\OAuth2\Server\AuthorizationServer;
+use League\OAuth2\Server\CryptKey;
 use League\OAuth2\Server\Repositories\AccessTokenRepositoryInterface;
 use League\OAuth2\Server\Repositories\AuthCodeRepositoryInterface;
 use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
 use League\OAuth2\Server\Repositories\RefreshTokenRepositoryInterface;
 use League\OAuth2\Server\Repositories\ScopeRepositoryInterface;
+use PanelAuth\OAuthProvider\Console\Commands\InvalidateGrantsCommand;
+use PanelAuth\OAuthProvider\Console\Commands\ReencryptSigningKeysCommand;
 use PanelAuth\OAuthProvider\Contracts\KeyEncryptor;
 use PanelAuth\OAuthProvider\Encryption\LaravelKeyEncryptor;
+use PanelAuth\OAuthProvider\Grant\SecureAuthCodeGrant;
+use PanelAuth\OAuthProvider\Grant\SecureRefreshTokenGrant;
+use PanelAuth\OAuthProvider\Http\Middleware\PrepareOAuthAuthorization;
+use PanelAuth\OAuthProvider\Http\Psr7HttpAdapter;
 use PanelAuth\OAuthProvider\Repositories\AccessTokenRepository;
 use PanelAuth\OAuthProvider\Repositories\AuthCodeRepository;
 use PanelAuth\OAuthProvider\Repositories\ClientRepository;
@@ -21,21 +38,35 @@ use PanelAuth\OAuthProvider\Repositories\RefreshTokenRepository;
 use PanelAuth\OAuthProvider\Repositories\ScopeRepository;
 use PanelAuth\OAuthProvider\ResponseTypes\OidcBearerTokenResponse;
 use PanelAuth\OAuthProvider\Services\EncryptedKeyStore;
+use PanelAuth\OAuthProvider\Services\Issuer;
 use PanelAuth\OAuthProvider\Services\JwtKeyService;
 use PanelAuth\OAuthProvider\Services\JwtTokenService;
+use PanelAuth\OAuthProvider\Services\LeaguePayloadKey;
+use PanelAuth\OAuthProvider\Services\OAuthAuthenticationTime;
 use PanelAuth\OAuthProvider\Services\OAuthClientSecret;
 use PanelAuth\OAuthProvider\Services\OAuthContext;
 use PanelAuth\OAuthProvider\Services\OAuthTokenExchange;
+use PanelAuth\OAuthProvider\Services\PkceValidator;
 use PanelAuth\OAuthProvider\Services\RedirectUriValidator;
 use PanelAuth\OAuthProvider\Services\TokenFamilyService;
+use RuntimeException;
 
 final class OAuthProviderServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->singleton(Issuer::class, static fn (Container $app): Issuer => Issuer::fromString(
+            data_get($app->make('config'), 'oauth-provider.issuer'),
+        ));
         $this->app->singleton(KeyEncryptor::class, LaravelKeyEncryptor::class);
+        $this->app->singleton(LeaguePayloadKey::class, static fn (Container $app): LeaguePayloadKey => LeaguePayloadKey::fromApplicationKey(
+            data_get($app->make('config'), 'app.key'),
+        ));
+        $this->app->singleton(OAuthAuthenticationTime::class);
         $this->app->scoped(OAuthContext::class);
         $this->app->scoped(OAuthTokenExchange::class);
+        $this->app->singleton(Psr7HttpAdapter::class);
+        $this->app->scoped(AuthorizationServer::class, fn (Container $app): AuthorizationServer => $this->createAuthorizationServer($app));
         $this->app->bind(ClientRepositoryInterface::class, function (Container $app): ClientRepository {
             $allowLoopbackHttp = data_get($app->make('config'), 'oauth-provider.allow_loopback_http', false);
 
@@ -110,5 +141,66 @@ final class OAuthProviderServiceProvider extends ServiceProvider
         });
     }
 
-    public function boot(): void {}
+    private function createAuthorizationServer(Container $app): AuthorizationServer
+    {
+        $payloadEncryptionKey = $app->make(LeaguePayloadKey::class)->key();
+        $activeKey = $app->make(JwtKeyService::class)->activeKey();
+
+        if (! openssl_pkey_export($activeKey->privateKey, $privateKey)
+            || ! is_string($privateKey)
+            || $privateKey === '') {
+            throw new RuntimeException('The OAuth provider could not prepare its signing key.');
+        }
+
+        $server = new AuthorizationServer(
+            $app->make(ClientRepositoryInterface::class),
+            $app->make(AccessTokenRepositoryInterface::class),
+            $app->make(ScopeRepositoryInterface::class),
+            new CryptKey($privateKey),
+            $app->make(LeaguePayloadKey::class)->key(),
+            $app->make(OidcBearerTokenResponse::class),
+        );
+
+        $server->enableGrantType(
+            new SecureAuthCodeGrant(
+                $app->make(AuthCodeRepositoryInterface::class),
+                $app->make(RefreshTokenRepositoryInterface::class),
+                new DateInterval('PT60S'),
+                $app->make(RedirectUriValidator::class),
+                $app->make(PkceValidator::class),
+            ),
+            new DateInterval('PT1H'),
+        );
+        $server->enableGrantType(
+            new SecureRefreshTokenGrant($app->make(RefreshTokenRepositoryInterface::class)),
+            new DateInterval('PT1H'),
+        );
+
+        return $server;
+    }
+
+    public function boot(): void
+    {
+        $kernel = $this->app->make(HttpKernel::class);
+
+        if ($kernel instanceof Kernel) {
+            $kernel->addToMiddlewarePriorityBefore(
+                AuthenticatesRequests::class,
+                PrepareOAuthAuthorization::class,
+            );
+        }
+
+        Event::listen(Login::class, [OAuthAuthenticationTime::class, 'login']);
+        Event::listen(Logout::class, [OAuthAuthenticationTime::class, 'logout']);
+        Event::listen(CurrentDeviceLogout::class, [OAuthAuthenticationTime::class, 'currentDeviceLogout']);
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([
+                InvalidateGrantsCommand::class,
+                ReencryptSigningKeysCommand::class,
+            ]);
+        }
+
+        $this->app->make(Factory::class)->addNamespace('oauth-provider', __DIR__.'/../../resources/views');
+    }
 }

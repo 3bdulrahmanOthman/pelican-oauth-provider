@@ -97,7 +97,7 @@ final class AccessTokenRepository implements AccessTokenRepositoryInterface
                     $accessTokenEntity->getScopes(),
                 ),
                 'nonce' => $this->context->authorizationNonce(),
-                'authenticated_at' => $this->context->authenticatedAt(),
+                'authenticated_at' => null,
                 'expires_at' => $accessTokenEntity->getExpiryDateTime(),
             ]));
         } catch (UniqueConstraintViolationException) {

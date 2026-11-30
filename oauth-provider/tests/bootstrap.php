@@ -1,6 +1,7 @@
 <?php
 
 declare(strict_types=1);
+use PanelAuth\OAuthProvider\Tests\Support\FakePelicanMfaMiddleware;
 use PanelAuth\OAuthProvider\Tests\Support\PelicanUser;
 
 $autoloaders = [
@@ -41,4 +42,8 @@ spl_autoload_register(static function (string $class): void {
 
 if (! class_exists('App\\Models\\User')) {
     class_alias(PelicanUser::class, 'App\\Models\\User');
+}
+
+if (! class_exists('App\\Http\\Middleware\\RequireTwoFactorAuthentication')) {
+    class_alias(FakePelicanMfaMiddleware::class, 'App\\Http\\Middleware\\RequireTwoFactorAuthentication');
 }

@@ -288,40 +288,42 @@ final class EncryptedKeyStore implements KeyStore
         }
     }
 
+    public function reencrypt(): int
+    {
+        try {
+            return $this->withExclusiveLock(function (): int {
+                $rewritten = 0;
+
+                foreach ($this->records() as $record) {
+                    $privateKeyPem = $this->encryptor->decrypt($record['private_key']);
+                    $this->validatedPrivateKey($privateKeyPem, $record['public_key']);
+                    $record['private_key'] = $this->encryptor->encrypt($privateKeyPem);
+
+                    $this->writeAtomically(
+                        $this->keyPath($record['kid']),
+                        json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+                    );
+                    $rewritten++;
+                }
+
+                return $rewritten;
+            });
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
+        }
+    }
+
     public function privateKey(string $kid): OpenSSLAsymmetricKey
     {
         try {
             $record = $this->readRecord($kid);
-            $privateKey = openssl_pkey_get_private($this->encryptor->decrypt($record['private_key']));
 
-            if (! $privateKey instanceof OpenSSLAsymmetricKey) {
-                throw new KeyStorageException;
-            }
-
-            $privateDetails = openssl_pkey_get_details($privateKey);
-            $publicDetails = openssl_pkey_get_details($this->publicKeyFromPem($record['public_key']));
-
-            if (! is_array($privateDetails)
-                || ! is_array($publicDetails)
-                || ($privateDetails['type'] ?? null) !== OPENSSL_KEYTYPE_RSA) {
-                throw new KeyStorageException;
-            }
-
-            $privateRsa = $privateDetails['rsa'] ?? null;
-            $publicRsa = $publicDetails['rsa'] ?? null;
-
-            if (! is_array($privateRsa)
-                || ! is_array($publicRsa)
-                || ! is_string($privateRsa['n'] ?? null)
-                || ! is_string($privateRsa['e'] ?? null)
-                || ! is_string($publicRsa['n'] ?? null)
-                || ! is_string($publicRsa['e'] ?? null)
-                || ! hash_equals($privateRsa['n'], $publicRsa['n'])
-                || ! hash_equals($privateRsa['e'], $publicRsa['e'])) {
-                throw new KeyStorageException;
-            }
-
-            return $privateKey;
+            return $this->validatedPrivateKey(
+                $this->encryptor->decrypt($record['private_key']),
+                $record['public_key'],
+            );
         } catch (KeyStorageException $exception) {
             throw $exception;
         } catch (Throwable) {
@@ -473,6 +475,40 @@ final class EncryptedKeyStore implements KeyStore
         }
 
         return $record;
+    }
+
+    private function validatedPrivateKey(string $privateKeyPem, string $publicKeyPem): OpenSSLAsymmetricKey
+    {
+        $privateKey = openssl_pkey_get_private($privateKeyPem);
+
+        if (! $privateKey instanceof OpenSSLAsymmetricKey) {
+            throw new KeyStorageException;
+        }
+
+        $privateDetails = openssl_pkey_get_details($privateKey);
+        $publicDetails = openssl_pkey_get_details($this->publicKeyFromPem($publicKeyPem));
+
+        if (! is_array($privateDetails)
+            || ! is_array($publicDetails)
+            || ($privateDetails['type'] ?? null) !== OPENSSL_KEYTYPE_RSA) {
+            throw new KeyStorageException;
+        }
+
+        $privateRsa = $privateDetails['rsa'] ?? null;
+        $publicRsa = $publicDetails['rsa'] ?? null;
+
+        if (! is_array($privateRsa)
+            || ! is_array($publicRsa)
+            || ! is_string($privateRsa['n'] ?? null)
+            || ! is_string($privateRsa['e'] ?? null)
+            || ! is_string($publicRsa['n'] ?? null)
+            || ! is_string($publicRsa['e'] ?? null)
+            || ! hash_equals($privateRsa['n'], $publicRsa['n'])
+            || ! hash_equals($privateRsa['e'], $publicRsa['e'])) {
+            throw new KeyStorageException;
+        }
+
+        return $privateKey;
     }
 
     private function publicKeyFromPem(string $publicKeyPem): OpenSSLAsymmetricKey

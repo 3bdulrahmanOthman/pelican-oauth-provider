@@ -43,8 +43,7 @@ final class AuthCodeRepositoryTest extends DatabaseTestCase
         $client = $this->makeClient();
         $userId = $this->insertUser();
         $userUuid = User::query()->findOrFail($userId)->uuid;
-        $authenticatedAt = new DateTimeImmutable('2026-11-29 11:59:00');
-        $this->context->setAuthorizationRequestMetadata('nonce-value', $authenticatedAt);
+        $this->context->setAuthorizationNonce('nonce-value');
 
         $entity = $this->authorizationCodeEntity($client, $userUuid);
 
@@ -58,7 +57,7 @@ final class AuthCodeRepositoryTest extends DatabaseTestCase
         self::assertSame('https://client.example/callback', $code->redirect_uri);
         self::assertSame(['openid', 'profile'], $code->scopes);
         self::assertSame('nonce-value', $code->nonce);
-        self::assertSame($authenticatedAt->getTimestamp(), $code->authenticated_at->getTimestamp());
+        self::assertNull($code->authenticated_at);
         self::assertSame($entity->getExpiryDateTime()->getTimestamp(), $code->expires_at->getTimestamp());
         self::assertNull($code->consumed_at);
         self::assertNull($code->revoked_at);
@@ -69,7 +68,7 @@ final class AuthCodeRepositoryTest extends DatabaseTestCase
         $client = $this->makeClient();
         $userId = $this->insertUser();
         $userUuid = User::query()->findOrFail($userId)->uuid;
-        $this->context->setAuthorizationRequestMetadata(null, new DateTimeImmutable);
+        $this->context->setAuthorizationNonce(null);
         $this->makeAuthorizationCode($client->id, $userId);
 
         $this->expectException(UniqueTokenIdentifierConstraintViolationException::class);
@@ -91,10 +90,6 @@ final class AuthCodeRepositoryTest extends DatabaseTestCase
         self::assertFalse($this->repository->isAuthCodeRevoked('raw-authorization-code'));
         self::assertSame($code->id, $this->context->authorizationCodeId());
         self::assertSame('nonce-value', $this->context->authorizationNonce());
-        self::assertSame(
-            $code->authenticated_at->getTimestamp(),
-            $this->context->authenticatedAt()?->getTimestamp(),
-        );
     }
 
     public function test_consumed_revoked_and_expired_codes_are_rejected(): void

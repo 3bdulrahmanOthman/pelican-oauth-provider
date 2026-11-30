@@ -48,7 +48,7 @@ final class RefreshTokenRepositoryTest extends DatabaseTestCase
         $userId = $this->insertUser();
         $userUuid = User::query()->findOrFail($userId)->uuid;
         $code = $this->makeAuthorizationCode($client->id, $userId);
-        $familyId = $this->context->setValidatedAuthorizationCode($code->id, null, new DateTimeImmutable);
+        $familyId = $this->context->setValidatedAuthorizationCode($code->id, null);
         $entity = $this->refreshTokenEntity($client, $userUuid);
 
         $this->repository->persistNewRefreshToken($entity);
@@ -80,7 +80,7 @@ final class RefreshTokenRepositoryTest extends DatabaseTestCase
         $userId = $this->insertUser();
         $userUuid = User::query()->findOrFail($userId)->uuid;
         $code = $this->makeAuthorizationCode($client->id, $userId);
-        $this->context->setValidatedAuthorizationCode($code->id, null, new DateTimeImmutable);
+        $this->context->setValidatedAuthorizationCode($code->id, null);
         $this->makeRefreshToken($client->id, $userId);
 
         $this->expectException(UniqueTokenIdentifierConstraintViolationException::class);

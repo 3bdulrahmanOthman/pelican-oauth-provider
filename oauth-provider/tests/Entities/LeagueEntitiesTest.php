@@ -12,6 +12,8 @@ use PanelAuth\OAuthProvider\Entities\AuthCodeEntity;
 use PanelAuth\OAuthProvider\Entities\ClientEntity;
 use PanelAuth\OAuthProvider\Entities\RefreshTokenEntity;
 use PanelAuth\OAuthProvider\Entities\ScopeEntity;
+use PanelAuth\OAuthProvider\Entities\UserEntity;
+use PanelAuth\OAuthProvider\Tests\Support\PelicanUser;
 use PHPUnit\Framework\TestCase;
 
 final class LeagueEntitiesTest extends TestCase
@@ -32,6 +34,20 @@ final class LeagueEntitiesTest extends TestCase
         self::assertTrue($entity->supportsGrantType('authorization_code'));
         self::assertTrue($entity->supportsGrantType('refresh_token'));
         self::assertFalse($entity->supportsGrantType('client_credentials'));
+    }
+
+    public function test_user_entity_uses_the_immutable_pelican_uuid(): void
+    {
+        $user = new PelicanUser(['uuid' => '4f1cc3b5-8087-4aa5-8f41-b69ba059a86d']);
+
+        self::assertSame('4f1cc3b5-8087-4aa5-8f41-b69ba059a86d', (new UserEntity($user))->getIdentifier());
+    }
+
+    public function test_user_entity_rejects_an_empty_pelican_identifier(): void
+    {
+        $this->expectException(LogicException::class);
+
+        (new UserEntity(new PelicanUser(['uuid' => ''])))->getIdentifier();
     }
 
     public function test_scope_entity_serializes_to_the_identifier_expected_by_league(): void

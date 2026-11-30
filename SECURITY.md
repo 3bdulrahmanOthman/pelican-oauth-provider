@@ -59,3 +59,22 @@ Maintainers aim to acknowledge a private report within 48 hours and provide an i
 - Keep `OAUTH_PROVIDER_ALLOW_LOOPBACK_HTTP=false` in production; enable it only for local loopback development registrations.
 - Rotate a client secret immediately if it may have been exposed.
 - Do not enable debug mode on a production issuer.
+
+## Application-key rotation
+
+Pelican's `APP_KEY` protects the plugin's encrypted RSA private keys. The plugin also derives League's opaque authorization-code and refresh-token payload key from `APP_KEY`. Rotating `APP_KEY` is therefore separate from rotating RSA signing keys and invalidates existing OAuth grants by design.
+
+Use Laravel's `APP_PREVIOUS_KEYS` transition to keep encrypted signing keys, session cookies, and other supported Pelican data readable while old key material is retired. Never print keys, put them in shell arguments, or commit them to source control. A documented procedure does not authorize rotation on a hosted panel; obtain the operator's explicit approval first.
+
+1. Schedule a maintenance window, stop or drain application traffic and workers, and set `OAUTH_PROVIDER_ENABLED=false`. Clear cached configuration and restart PHP processes so the disabled state is active.
+2. Create protected backups of the Pelican database and the plugin signing-key directory. Verify that the backups can be restored without exposing private keys.
+3. From the Pelican application directory, run `php artisan oauth-provider:invalidate-grants`. It transactionally sets the first `revoked_at` timestamp on authorization codes, access tokens, refresh tokens, and token families. It preserves client registrations and existing revocation timestamps; rerunning it is safe. Confirm the command exits successfully before continuing.
+4. Generate a new 32-byte application key through the deployment's secret-management process. Set the new value as `APP_KEY` and retain the old value in Laravel's `APP_PREVIOUS_KEYS` list. Keep both values in the protected secret store, not in documentation or source.
+5. Clear cached configuration, rebuild it if the deployment uses configuration caching, and restart PHP-FPM, queue workers, schedulers, and other long-lived processes. Verify that Pelican still boots and previously encrypted session data remains usable during the transition.
+6. Run `php artisan oauth-provider:reencrypt-signing-keys`. The command decrypts every private key with the current or previous Laravel keys, validates its RSA pairing with the stored public key, and atomically rewrites the encrypted record with the current key. It preserves key IDs, public JWKs, creation and retirement timestamps, and the active pointer. If it fails, keep `APP_PREVIOUS_KEYS` configured and retry; a later file failure may leave earlier records already re-encrypted.
+7. Verify signing-key loading, unchanged public JWKS entries, and a fresh authorization-code exchange, refresh rotation, revocation, and UserInfo request. Confirm old OAuth grants remain revoked. Do not re-enable the provider until these checks pass.
+8. Remove the old application key from `APP_PREVIOUS_KEYS` only after every required Pelican encrypted value, session cookie, and backup-dependent recovery path has transitioned away from it. The plugin command migrates signing-key records only; it does not rewrite unrelated Pelican data. Clear configuration and restart processes again, then repeat the fresh-flow verification before setting `OAUTH_PROVIDER_ENABLED=true`.
+
+Existing League-encrypted codes and refresh tokens intentionally cannot decrypt after `APP_KEY` changes because the plugin derives a domain-separated payload key directly from the current application key. Laravel previous-key decryption does not apply to that derived key. JWT access and ID tokens remain signed by the retained RSA keys and still require unexpired, unrevoked database state; the invalidation step revokes all outstanding OAuth grants, so clients must obtain new ones.
+
+If verification fails during the transition, keep the old key in `APP_PREVIOUS_KEYS` and the provider disabled. Restore the protected database/key-directory backup only under the approved recovery procedure. Removing the previous key before required encrypted data has migrated causes fail-closed decryption failures.

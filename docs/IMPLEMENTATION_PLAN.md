@@ -148,7 +148,7 @@ Research completed on 2026-11-28:
 
 ## Phase 4 — Signing keys and JWT services
 
-**Status: implementation, review remediation, and independent final-delta approval complete; commit/PR/CI-gated merge pending**
+**Status: complete, delivered, and merged (commit `abce22b`, PR #5, merge commit `8bc1b13`)**
 
 ### Work
 
@@ -174,7 +174,7 @@ Research completed on 2026-11-28:
 - Real 3072-bit RSA generation, Laravel `Crypt` encryption, atomic reader-safe key/pointer writes, exclusive bootstrap/rotation/pruning/JWKS locks, interrupted-rotation reconciliation, fail-closed ambiguous recovery, strict malformed-storage handling, symlink rejection, retired-key retention, and safe pruning are covered by standalone tests. Atomic replacement is not claimed to be power-loss durable because file and directory `fsync` are not currently guaranteed.
 - RS256 access-token validation fails closed for unknown keys, algorithms, tampered signatures, issuers, malformed or multiple audiences, time bounds, required claims, unknown/revoked tokens, client/user mismatches, revoked or cross-owner families, scope mismatches, malformed input, and oversized input. Dependency and storage failures become generic invalid-token errors.
 - The real League grant-flow regression proves that a token issued after server construction uses the active key after rotation, and that the previous token still verifies with its retained key. This protects the per-token private-key snapshot from League's later startup-key assignment.
-- Initial authorization-code responses with `openid` include a five-minute ID token with nonce and authentication time when available. Refresh responses omit `id_token`, and sensitive responses carry `Cache-Control: no-store`.
+- Initial authorization-code responses with `openid` include a five-minute ID token with the exact authorization `nonce` when present. Phase 4 deliberately omitted `auth_time` because it had no trustworthy current-session login timestamp; Phase 5 adds a session-bound timestamp from Pelican's web `Login` event, uses it for `max_age` and initial ID-token `auth_time`, and requires reauthentication for `prompt=login` or `max_age=0`. Refresh responses omit `id_token`, and sensitive responses carry `Cache-Control: no-store`.
 - A temporary bootstrapped harness inside the authorized Pelican `v1.0.0-rc.4` PHP 8.5 image exercised the real League 9.5 grants, repositories, encrypted key service, and lcobucci JWT 5.6 services. All 13 live checks passed on PostgreSQL 16.15, MySQL 8.4.13, and MariaDB 11.4.14.
 - Live checks cover concurrent code/refresh single use, collision retry, replay family revocation, exchange rollback, replay-revocation serialization, RS256 claims and scope, encrypted 3072-bit key persistence and POSIX permissions, initial-only ID tokens and `no-store`, access-token validation/revocation, and key rotation/JWKS retention/pruning.
 - Final standalone verification on 2026-11-30 passes 352 tests on both runtimes: 2,116 assertions with five expected Windows-only skips on PHP 8.2.12, and 2,123 assertions with no skips in the Pelican Linux/PHP 8.5.13 image. The Windows skips cover two POSIX-permission tests and three symlink-privilege tests. Maximum-level PHPStan reports no errors across 35 source files; Pint passes all 87 PHP files; strict Composer validation and the locked dependency audit pass; all plugin PHP files pass syntax checks; `git diff --check` passes.
@@ -183,29 +183,42 @@ Research completed on 2026-11-28:
 
 ## Phase 5 — HTTP endpoints and middleware
 
-**Status: pending**
+**Status: implementation, automated acceptance verification, and independent re-review complete; browser validation unavailable; not production-ready**
 
 ### Work
 
-- [ ] Add `RouteServiceProvider` with explicit route groups.
-- [ ] Implement discovery and JWKS controllers.
-- [ ] Implement authorization and consent controllers/views.
-- [ ] Implement token, revocation, and UserInfo controllers.
-- [ ] Convert Laravel requests/responses to League PSR-7 messages.
-- [ ] Add Laravel throttles and generic OAuth error responses.
-- [ ] Add security headers and `no-store` response middleware.
-- [ ] Add disabled-state middleware returning 404.
-- [ ] Bind authorization session data to client, user, request fingerprint, and a 10-minute expiry.
+- [x] Add `RouteServiceProvider` with explicit route groups.
+- [x] Implement discovery and JWKS controllers.
+- [x] Implement authorization and consent controllers/views.
+- [x] Implement token, revocation, and UserInfo controllers.
+- [x] Convert Laravel requests/responses to League PSR-7 messages.
+- [x] Add Laravel throttles and generic OAuth error responses.
+- [x] Add security headers and `no-store` response middleware.
+- [x] Add disabled-state middleware returning 404.
+- [x] Bind authorization session data to client, user, request fingerprint, and a 10-minute expiry.
+- [x] Add disabled-only application-key rotation maintenance commands and an operator runbook.
 
 ### Acceptance criteria
 
-- Authorization and consent require an authenticated Pelican web session and MFA.
-- Discovery/JWKS are public but never expose secrets.
-- Token/revocation/UserInfo bypass Pelican's authenticated API group but enforce protocol validation and strict throttles.
-- Consent cannot be replayed, transferred between users/clients, or used after expiry.
-- All redirects use pre-registered exact URIs.
-- Endpoint tests cover success, invalid client, invalid grant, invalid scope, invalid PKCE, expired code, revoked token, and replay.
-- Responses never contain stack traces, SQL details, raw keys, or raw token storage identifiers.
+- [x] Authorization and consent require an authenticated Pelican web session and MFA.
+- [x] Discovery/JWKS are public but never expose secrets.
+- [x] Token/revocation/UserInfo bypass Pelican's authenticated API group but enforce protocol validation and strict throttles.
+- [x] Consent cannot be replayed, transferred between users/clients, or used after expiry.
+- [x] All redirects use pre-registered exact URIs.
+- [x] Endpoint tests cover success, invalid client, invalid grant, invalid scope, invalid PKCE, expired code, revoked token, and replay.
+- [x] Application-key maintenance commands refuse enabled mode, preserve clients and key metadata, support previous-key decryption, and document intentional opaque-grant invalidation.
+- [x] Responses never contain stack traces, SQL details, raw keys, or raw token storage identifiers.
+
+### Verification (2026-11-30)
+
+- Windows/PHP 8.2.12: 566 tests, 4,786 assertions, and five expected platform skips. Linux/PHP 8.5.13 with the same Laravel 12/Testbench Core 10 harness: 566 tests and 4,793 assertions with no skips. Pint passes 141 PHP files, maximum-level PHPStan reports no errors across 68 source files, and strict Composer validation, locked dependency audit, PHP syntax checks, secret-pattern scanning, and `git diff --check` pass.
+- Real Pelican Laravel 13.43.0 HTTP-kernel verification passes for guest/session authentication, CSRF, MFA, consent, authorization-code exchange, access/refresh/ID tokens, UserInfo, discovery/JWKS, revocation, disabled-state behavior, and sensitive `no-store` headers.
+- A separate real-Pelican OIDC harness passes form-encoded authorization POST and strict Origin validation, `prompt=none`, `prompt=login`, CSRF-protected confirmation before authenticated GET reauthentication, fresh/stale/zero `max_age`, trusted `auth_time`, same-user/same-client `id_token_hint` binding, access-token hint rejection, opaque GET/POST reauthentication resumes, guest resumes with no user binding, and uniform rejection of `claims`, `request`, and `request_uri`.
+- Real Pelican console verification passes for disabled-only grant invalidation and signing-key re-encryption, including previous-key continuity, unchanged JWK/metadata, idempotence, client preservation, opaque-grant invalidation, and rollback.
+- Independent-review remediation rejects Pelican's CSRF-excluded `remote`/`daemon` issuer prefixes, including case and percent-encoded variants, while allowing those names below a safe issuer root. Cache prevention now wraps the disabled guard for sensitive routes. OIDC interoperability remediation adds POST/Origin handling, prompt/max-age/authentication-time semantics, ID-token-hint binding, unsupported-parameter rejection, and opaque resume handles without weakening CSRF-protected consent.
+- Follow-up re-review remediation preserves opaque raw `state`/`nonce` values, accepts registered redirect queries during POST Origin validation, adds CSRF-protected confirmation before GET reauthentication logout, confines token/revocation credentials to form bodies, distinguishes ID-token hints from access tokens, evicts resume records only on creation, and corrects authentication-time documentation.
+- The PHP 8.2/Laravel 12 Testbench lane remains the local harness; the Linux lane repeats it on PHP 8.5 without skips, while real Pelican Laravel 13 behavior is verified separately by the HTTP-kernel and console harnesses. A separate Testbench 11 lane was not added because it cannot run on the development host and the real Pelican lane provides stronger target-runtime evidence.
+- A fresh independent re-review of the complete Phase 5 diff returned **Approve** with no Critical or Important findings. Its two Minor findings were a stale test-count figure (corrected) and optional discovery-metadata completeness (`code_challenge_methods_supported`, `prompt_values_supported`, and additional `claims_supported` entries), deferred as a non-blocking interoperability follow-up. Real-browser consent, login/session, MFA, console-error, and network validation remain unavailable because Qoder's Browser surface did not attach and the Playwright connector disconnected before completing the flow; HTTP-kernel success is not reported as browser validation or release readiness.
 
 ## Phase 6 — Filament administration
 
@@ -301,4 +314,4 @@ A feature is done only when:
 
 ## Next session starting point
 
-Phase 4 implementation, review remediation, independent final-delta approval, and fresh standalone/live verification are complete. Commit, push, open a PR, and merge only after CI passes. After merge, create a new isolated Phase 5 worktree for HTTP endpoints and middleware; do not infer route, consent/session/MFA, discovery/UserInfo, or Filament behavior from protocol-level verification.
+Phase 5 implementation and automated acceptance verification are complete in `.worktrees/phase-5-http-endpoints-middleware` from merged Phase 4 commit `8bc1b13`. Both runtime lanes pass 566 tests; real Pelican Laravel 13 HTTP-kernel, OIDC, and maintenance-command harnesses also pass. Review remediation added bounded requests, safe disabled boot, trusted OIDC authentication-time handling, cross-client revocation safety, validated authorization-error redirects, disabled-only application-key rotation commands, CSRF-safe issuer-prefix validation, disabled sensitive-response `no-store` coverage, form-encoded authorization POST with strict Origin validation, prompt/max-age/ID-token-hint handling, and opaque one-time login/reauthentication resumes. A fresh independent re-review returned **Approve** with no Critical or Important findings. Real-browser consent/login/session/MFA validation is still unavailable because Qoder's Browser surface did not attach and the Playwright connector disconnected; do not treat the HTTP-kernel result as browser validation or release readiness.
