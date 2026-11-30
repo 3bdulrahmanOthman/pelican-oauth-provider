@@ -166,14 +166,95 @@ final class JwtTokenService
         }
     }
 
+    public function validateIdTokenHint(string $jwt, string $clientId): string
+    {
+        try {
+            if ($jwt === '' || strlen($jwt) > self::MAX_TOKEN_LENGTH || $clientId === '') {
+                throw new InvalidJwtException;
+            }
+
+            $token = (new Parser(new JoseEncoder))->parse($jwt);
+
+            if (! $token instanceof UnencryptedToken) {
+                throw new InvalidJwtException;
+            }
+
+            $kid = $token->headers()->get('kid');
+
+            if (! is_string($kid) || preg_match(self::KID_PATTERN, $kid) !== 1) {
+                throw new InvalidJwtException;
+            }
+
+            $publicKey = $this->keyService->publicKey($kid);
+            $publicKeyDetails = openssl_pkey_get_details($publicKey);
+            $publicKeyPem = is_array($publicKeyDetails) ? ($publicKeyDetails['key'] ?? null) : null;
+
+            if (! is_string($publicKeyPem) || $publicKeyPem === '') {
+                throw new InvalidJwtException;
+            }
+
+            $audiences = $token->claims()->get('aud');
+
+            if (! is_array($audiences) || $audiences !== [$clientId]) {
+                throw new InvalidJwtException;
+            }
+
+            (new Validator)->assert(
+                $token,
+                new SignedWith(new Sha256, InMemory::plainText($publicKeyPem)),
+                new IssuedBy($this->issuer),
+                new PermittedFor($clientId),
+            );
+
+            $subject = $token->claims()->get('sub');
+            $tokenType = $token->claims()->get('token_type');
+            $issuedAt = $this->numericDate($token->claims()->get('iat'));
+            $expiresAt = $this->numericDate($token->claims()->get('exp'));
+            $notBefore = $this->numericDate($token->claims()->get('nbf'));
+            $now = $this->clock->now()->getTimestamp();
+
+            if ($tokenType !== 'id_token'
+                || ! is_string($subject)
+                || $subject === ''
+                || $issuedAt === null
+                || $expiresAt === null
+                || ($token->claims()->has('nbf') && $notBefore === null)
+                || $issuedAt > $now + 60
+                || ($notBefore !== null && $notBefore > $now + 60)
+                || $expiresAt <= $issuedAt
+                || $expiresAt < $now - 600) {
+                throw new InvalidJwtException;
+            }
+
+            return $subject;
+        } catch (InvalidJwtException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new InvalidJwtException;
+        }
+    }
+
+    private function numericDate(mixed $value): ?int
+    {
+        if ($value instanceof DateTimeImmutable) {
+            return $value->getTimestamp();
+        }
+
+        return is_int($value) ? $value : null;
+    }
+
     public function issueIdToken(
         string $subject,
         string $audience,
         ?string $nonce,
-        ?DateTimeImmutable $authenticatedAt,
+        ?int $authTime = null,
     ): string {
         if ($subject === '' || $audience === '' || ($nonce !== null && $nonce === '')) {
             throw new InvalidArgumentException('ID token subject, audience, and nonce cannot be empty.');
+        }
+
+        if ($authTime !== null && ($authTime < 1 || $authTime > $this->clock->now()->getTimestamp() + 60)) {
+            throw new InvalidArgumentException('The ID token authentication time is invalid.');
         }
 
         $key = $this->keyService->activeKey();
@@ -191,13 +272,14 @@ final class JwtTokenService
                 $subject,
                 $audience,
                 $nonce,
-                $authenticatedAt,
+                $authTime,
                 $key,
             ): JwtBuilder {
                 $builder = $builder
                     ->issuedBy($this->issuer)
                     ->permittedFor($audience)
                     ->relatedTo($subject)
+                    ->withClaim('token_type', 'id_token')
                     ->expiresAt($now->modify('+5 minutes'))
                     ->withHeader('kid', $key->kid);
 
@@ -205,8 +287,8 @@ final class JwtTokenService
                     $builder = $builder->withClaim('nonce', $nonce);
                 }
 
-                if ($authenticatedAt !== null) {
-                    $builder = $builder->withClaim('auth_time', $authenticatedAt->getTimestamp());
+                if ($authTime !== null) {
+                    $builder = $builder->withClaim('auth_time', $authTime);
                 }
 
                 return $builder;

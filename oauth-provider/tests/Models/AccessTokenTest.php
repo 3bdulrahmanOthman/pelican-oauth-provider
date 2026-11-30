@@ -14,7 +14,9 @@ final class AccessTokenTest extends DatabaseTestCase
     {
         $clientId = $this->makeClient()->getKey();
         $userId = $this->insertUser();
-        $token = $this->makeAccessToken($clientId, $userId);
+        $token = $this->makeAccessToken($clientId, $userId, [
+            'authenticated_at' => '2026-11-29 11:59:00',
+        ]);
 
         self::assertSame(['openid'], $token->scopes);
         self::assertInstanceOf(Carbon::class, $token->authenticated_at);

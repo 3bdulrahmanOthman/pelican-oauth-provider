@@ -10,7 +10,6 @@ use DateTimeImmutable;
 use Defuse\Crypto\Crypto;
 use Defuse\Crypto\Key;
 use FilesystemIterator;
-use Illuminate\Support\Facades\Date;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Signer\Key\InMemory;
 use Lcobucci\JWT\Signer\Rsa\Sha256;
@@ -193,7 +192,7 @@ abstract class LeagueServerTestCase extends DatabaseTestCase
             }
         });
         $authorization->setAuthorizationApproved(true);
-        $this->context->setAuthorizationRequestMetadata('nonce-value', DateTimeImmutable::createFromInterface(Date::now()));
+        $this->context->setAuthorizationNonce('nonce-value');
 
         $response = $this->server->completeAuthorizationRequest($authorization, new Response);
         parse_str((string) parse_url($response->getHeaderLine('Location'), PHP_URL_QUERY), $parameters);

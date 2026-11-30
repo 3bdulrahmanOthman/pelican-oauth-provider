@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PanelAuth\OAuthProvider\Tests\Services;
 
-use DateTimeImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Facade;
@@ -95,7 +94,7 @@ final class OAuthTokenExchangeTest extends DatabaseTestCase
 
         try {
             $this->exchange->run(function () use ($client, $userId, $code, $familyId, $repository): void {
-                $this->context->setValidatedAuthorizationCode($code->id, null, new DateTimeImmutable);
+                $this->context->setValidatedAuthorizationCode($code->id, null);
                 $this->makeAccessToken($client->id, $userId, [
                     'jti' => 'losing-access-token',
                     'authorization_code_id' => $code->id,
@@ -182,7 +181,7 @@ final class OAuthTokenExchangeTest extends DatabaseTestCase
         $repository = new AuthCodeRepository($this->context);
 
         $this->exchange->run(function () use ($client, $userId, $code, $repository): void {
-            $this->context->setValidatedAuthorizationCode($code->id, 'nonce-value', new DateTimeImmutable);
+            $this->context->setValidatedAuthorizationCode($code->id, 'nonce-value');
             $this->makeAccessToken($client->id, $userId, [
                 'jti' => 'committed-access-token',
                 'authorization_code_id' => $code->id,

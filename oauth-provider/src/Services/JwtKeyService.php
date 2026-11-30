@@ -89,6 +89,8 @@ final class JwtKeyService
     public function jwks(): array
     {
         return $this->store->withExclusiveLock(function (): array {
+            $this->ensureActiveKeyId();
+
             return $this->store->jwks();
         });
     }

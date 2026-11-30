@@ -25,14 +25,17 @@
     },
     "require": {
         "php": "^8.2",
+        "defuse/php-encryption": "^2.4",
         "league/oauth2-server": "^9.5",
-        "lcobucci/jwt": "^5.6"
+        "lcobucci/jwt": "^5.6",
+        "nyholm/psr7": "^1.8"
     },
     "require-dev": {
         "illuminate/database": "^12.0",
         "illuminate/events": "^12.0",
+        "laravel/framework": "^12.63",
         "laravel/pint": "^1.20",
-        "nyholm/psr7": "^1.8",
+        "orchestra/testbench-core": "^10.16",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^11.5",
         "ramsey/uuid": "^4.7"
@@ -50,7 +53,7 @@
     "scripts": {
         "test": "@php phpunit",
         "lint": "@php vendor/bin/pint --test",
-        "analyse": "@php vendor/bin/phpstan analyse --level=max --memory-limit=512M src/Entities src/Repositories src/Grant src/Providers src/Services src/ResponseTypes src/Contracts src/Exceptions"
+        "analyse": "@php vendor/bin/phpstan analyse --level=max --memory-limit=512M --autoload-file=tests/bootstrap.php src/Console src/Entities src/Repositories src/Grant src/Providers src/Services src/ResponseTypes src/Contracts src/Exceptions src/Http"
     },
     "config": {
         "allow-plugins": {},

@@ -95,8 +95,7 @@ final class AccessTokenRepositoryTest extends DatabaseTestCase
         $userId = $this->insertUser();
         $userUuid = User::query()->findOrFail($userId)->uuid;
         $code = $this->makeAuthorizationCode($client->id, $userId);
-        $authenticatedAt = new DateTimeImmutable('2026-11-29 11:59:00');
-        $familyId = $this->context->setValidatedAuthorizationCode($code->id, 'nonce-value', $authenticatedAt);
+        $familyId = $this->context->setValidatedAuthorizationCode($code->id, 'nonce-value');
         $entity = $this->repository->getNewToken(
             new ClientEntity($client->client_id, $client->name, $client->redirect_uris, true),
             [new ScopeEntity('openid')],
@@ -116,7 +115,7 @@ final class AccessTokenRepositoryTest extends DatabaseTestCase
         self::assertSame($familyId, $token->refresh_family_id);
         self::assertSame(['openid'], $token->scopes);
         self::assertSame('nonce-value', $token->nonce);
-        self::assertSame($authenticatedAt->getTimestamp(), $token->authenticated_at->getTimestamp());
+        self::assertNull($token->authenticated_at);
         self::assertSame($entity->getExpiryDateTime()->getTimestamp(), $token->expires_at->getTimestamp());
         self::assertNull($token->revoked_at);
 
@@ -137,7 +136,7 @@ final class AccessTokenRepositoryTest extends DatabaseTestCase
         $otherUserId = $this->insertUser();
         $userUuid = User::query()->findOrFail($userId)->uuid;
         $code = $this->makeAuthorizationCode($client->id, $userId);
-        $familyId = $this->context->setValidatedAuthorizationCode($code->id, null, new DateTimeImmutable);
+        $familyId = $this->context->setValidatedAuthorizationCode($code->id, null);
         $this->makeTokenFamily($client->id, $otherUserId, ['refresh_family_id' => $familyId]);
         $entity = $this->repository->getNewToken(
             new ClientEntity($client->client_id, $client->name, $client->redirect_uris, true),
@@ -158,7 +157,7 @@ final class AccessTokenRepositoryTest extends DatabaseTestCase
         $userId = $this->insertUser();
         $userUuid = User::query()->findOrFail($userId)->uuid;
         $code = $this->makeAuthorizationCode($client->id, $userId);
-        $familyId = $this->context->setValidatedAuthorizationCode($code->id, null, new DateTimeImmutable);
+        $familyId = $this->context->setValidatedAuthorizationCode($code->id, null);
         $this->makeTokenFamily($client->id, $userId, [
             'refresh_family_id' => $familyId,
             'authorization_code_id' => $code->id,
@@ -185,7 +184,7 @@ final class AccessTokenRepositoryTest extends DatabaseTestCase
         $userId = $this->insertUser();
         $userUuid = User::query()->findOrFail($userId)->uuid;
         $code = $this->makeAuthorizationCode($client->id, $userId);
-        $this->context->setValidatedAuthorizationCode($code->id, null, new DateTimeImmutable);
+        $this->context->setValidatedAuthorizationCode($code->id, null);
         $this->makeAccessToken($client->id, $userId);
         $entity = $this->repository->getNewToken(
             new ClientEntity($client->client_id, $client->name, $client->redirect_uris, true),

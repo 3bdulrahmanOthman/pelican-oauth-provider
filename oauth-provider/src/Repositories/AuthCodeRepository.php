@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PanelAuth\OAuthProvider\Repositories;
 
-use DateTimeImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -42,9 +41,6 @@ final class AuthCodeRepository implements AuthCodeRepositoryInterface
             ?? throw new LogicException('Authorization codes require a Pelican user.');
         $userId = $this->findUserId($userIdentifier);
 
-        $authenticatedAt = $this->context->authenticatedAt()
-            ?? throw new LogicException('Authorization request metadata has not been set.');
-
         $redirectUri = $authCodeEntity->getRedirectUri();
 
         if ($redirectUri === null) {
@@ -69,7 +65,7 @@ final class AuthCodeRepository implements AuthCodeRepositoryInterface
                     $authCodeEntity->getScopes(),
                 ),
                 'nonce' => $this->context->authorizationNonce(),
-                'authenticated_at' => $authenticatedAt,
+                'authenticated_at' => $this->context->authorizationAuthenticationTime(),
                 'expires_at' => $authCodeEntity->getExpiryDateTime(),
             ]));
         } catch (UniqueConstraintViolationException) {
@@ -119,14 +115,14 @@ final class AuthCodeRepository implements AuthCodeRepositoryInterface
             return true;
         }
 
-        if (! $authorizationCode->isUsable() || $authorizationCode->authenticated_at === null) {
+        if (! $authorizationCode->isUsable()) {
             return true;
         }
 
         $this->context->setValidatedAuthorizationCode(
             $authorizationCode->id,
             $authorizationCode->nonce,
-            DateTimeImmutable::createFromInterface($authorizationCode->authenticated_at),
+            $authorizationCode->authenticated_at?->getTimestamp(),
         );
 
         return false;

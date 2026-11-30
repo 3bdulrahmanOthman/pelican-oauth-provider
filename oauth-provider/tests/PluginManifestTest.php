@@ -30,10 +30,19 @@ final class PluginManifestTest extends TestCase
         self::assertSame(1, $manifest['api_version']);
         self::assertSame('^1.0.0-rc.4', $manifest['panel_version']);
         self::assertSame([
+            'defuse/php-encryption' => '^2.4',
             'league/oauth2-server' => '^9.5',
             'lcobucci/jwt' => '^5.6',
+            'nyholm/psr7' => '^1.8',
         ], $manifest['composer_packages']);
         self::assertArrayNotHasKey('meta', $manifest);
+        $composer = json_decode(
+            (string) file_get_contents($pluginDirectory.'/composer.json'),
+            true,
+            512,
+            JSON_THROW_ON_ERROR,
+        );
+        self::assertSame('^2.4', $composer['require']['defuse/php-encryption']);
         self::assertFileExists($pluginDirectory.'/src/OAuthProviderPlugin.php');
         self::assertFileExists($pluginDirectory.'/src/Providers/OAuthProviderServiceProvider.php');
         self::assertFileExists($pluginDirectory.'/config/oauth-provider.php');

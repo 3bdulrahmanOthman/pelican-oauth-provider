@@ -22,6 +22,8 @@ use stdClass;
 
 final class SecureAuthCodeGrant extends AuthCodeGrant
 {
+    use ValidatesClientAuthentication;
+
     public function __construct(
         AuthCodeRepositoryInterface $authCodeRepository,
         RefreshTokenRepositoryInterface $refreshTokenRepository,
@@ -62,6 +64,22 @@ final class SecureAuthCodeGrant extends AuthCodeGrant
         );
 
         return $authorizationRequest;
+    }
+
+    protected function getQueryStringParameter(
+        string $parameter,
+        ServerRequestInterface $request,
+        ?string $default = null,
+    ): ?string {
+        if ($parameter === 'state') {
+            $state = $request->getQueryParams()['state'] ?? null;
+
+            if (is_string($state) && $state !== '') {
+                return $state;
+            }
+        }
+
+        return parent::getQueryStringParameter($parameter, $request, $default);
     }
 
     protected function validateRedirectUri(

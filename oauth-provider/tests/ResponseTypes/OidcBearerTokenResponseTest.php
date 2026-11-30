@@ -72,8 +72,7 @@ final class OidcBearerTokenResponseTest extends TestCase
     #[Test]
     public function an_initial_openid_code_exchange_receives_an_id_token_with_the_nonce(): void
     {
-        $authenticatedAt = new DateTimeImmutable('-2 minutes');
-        $this->context->setValidatedAuthorizationCode(1, 'nonce-value', $authenticatedAt);
+        $this->context->setValidatedAuthorizationCode(1, 'nonce-value');
 
         $payload = $this->responsePayload(['openid', 'profile']);
         $token = $this->parseToken($payload['id_token']);
@@ -82,7 +81,7 @@ final class OidcBearerTokenResponseTest extends TestCase
         self::assertSame('00000000-0000-4000-8000-000000000001', $token->claims()->get('sub'));
         self::assertSame([str_repeat('a', 43)], $token->claims()->get('aud'));
         self::assertSame('nonce-value', $token->claims()->get('nonce'));
-        self::assertSame($authenticatedAt->getTimestamp(), $token->claims()->get('auth_time'));
+        self::assertFalse($token->claims()->has('auth_time'));
         self::assertSame(300, $token->claims()->get('exp')->getTimestamp() - $token->claims()->get('iat')->getTimestamp());
         self::assertSame('no-store', $this->response->getHeaderLine('cache-control'));
     }
@@ -90,7 +89,7 @@ final class OidcBearerTokenResponseTest extends TestCase
     #[Test]
     public function an_initial_exchange_without_openid_does_not_receive_an_id_token(): void
     {
-        $this->context->setValidatedAuthorizationCode(1, null, new DateTimeImmutable);
+        $this->context->setValidatedAuthorizationCode(1, null);
 
         self::assertArrayNotHasKey('id_token', $this->responsePayload(['profile']));
     }

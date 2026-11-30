@@ -9,6 +9,10 @@ return [
 
     'allow_loopback_http' => filter_var(env('OAUTH_PROVIDER_ALLOW_LOOPBACK_HTTP', false), FILTER_VALIDATE_BOOL),
 
+    'metadata_cache_seconds' => filter_var(env('OAUTH_PROVIDER_METADATA_CACHE_SECONDS', 300), FILTER_VALIDATE_INT),
+
+    'consent_lifetime_seconds' => filter_var(env('OAUTH_PROVIDER_CONSENT_LIFETIME_SECONDS', 600), FILTER_VALIDATE_INT),
+
     'signing_keys' => [
         'directory' => env('OAUTH_PROVIDER_KEY_DIRECTORY', storage_path('oauth-provider/keys')),
         'rsa_bits' => 3072,

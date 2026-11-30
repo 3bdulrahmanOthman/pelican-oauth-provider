@@ -14,7 +14,9 @@ final class AuthorizationCodeTest extends DatabaseTestCase
     {
         $clientId = $this->makeClient()->getKey();
         $userId = $this->insertUser();
-        $code = $this->makeAuthorizationCode($clientId, $userId);
+        $code = $this->makeAuthorizationCode($clientId, $userId, [
+            'authenticated_at' => '2026-11-29 11:59:00',
+        ]);
 
         self::assertSame(['openid'], $code->scopes);
         self::assertInstanceOf(Carbon::class, $code->authenticated_at);

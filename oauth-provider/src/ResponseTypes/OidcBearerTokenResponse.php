@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PanelAuth\OAuthProvider\ResponseTypes;
 
 use League\OAuth2\Server\Entities\AccessTokenEntityInterface;
+use League\OAuth2\Server\Entities\ScopeEntityInterface;
 use League\OAuth2\Server\ResponseTypes\BearerTokenResponse;
 use LogicException;
 use PanelAuth\OAuthProvider\Services\JwtTokenService;
@@ -20,6 +21,10 @@ final class OidcBearerTokenResponse extends BearerTokenResponse
     protected function getExtraParams(AccessTokenEntityInterface $accessToken): array
     {
         $extraParams = parent::getExtraParams($accessToken);
+        $extraParams['scope'] = implode(' ', array_map(
+            static fn (ScopeEntityInterface $scope): string => $scope->getIdentifier(),
+            $accessToken->getScopes(),
+        ));
 
         if ($this->context->authorizationCodeId() === null || ! $this->hasOpenIdScope($accessToken)) {
             return $extraParams;
@@ -27,14 +32,11 @@ final class OidcBearerTokenResponse extends BearerTokenResponse
 
         $userIdentifier = $accessToken->getUserIdentifier()
             ?? throw new LogicException('An OIDC access token requires a user.');
-        $authenticatedAt = $this->context->authenticatedAt()
-            ?? throw new LogicException('An OIDC authorization code requires an authentication time.');
-
         $extraParams['id_token'] = $this->jwtService->issueIdToken(
             $userIdentifier,
             $accessToken->getClient()->getIdentifier(),
             $this->context->authorizationNonce(),
-            $authenticatedAt,
+            $this->context->authorizationAuthenticationTime(),
         );
 
         return $extraParams;

@@ -15,6 +15,8 @@ use stdClass;
 
 final class SecureRefreshTokenGrant extends RefreshTokenGrant
 {
+    use ValidatesClientAuthentication;
+
     public function __construct(RefreshTokenRepositoryInterface $refreshTokenRepository)
     {
         parent::__construct($refreshTokenRepository);

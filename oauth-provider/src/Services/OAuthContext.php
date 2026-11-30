@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PanelAuth\OAuthProvider\Services;
 
-use DateTimeImmutable;
 use Illuminate\Support\Str;
 use LogicException;
 
@@ -14,7 +13,7 @@ final class OAuthContext
 
     private ?string $authorizationNonce = null;
 
-    private ?DateTimeImmutable $authenticatedAt = null;
+    private ?int $authorizationAuthenticationTime = null;
 
     private ?int $refreshTokenId = null;
 
@@ -26,20 +25,24 @@ final class OAuthContext
     /** @var list<int> */
     private array $pendingAuthorizationCodes = [];
 
-    public function setAuthorizationRequestMetadata(?string $nonce, DateTimeImmutable $authenticatedAt): void
+    public function setAuthorizationNonce(?string $nonce): void
     {
         $this->authorizationNonce = $nonce;
-        $this->authenticatedAt = $authenticatedAt;
+    }
+
+    public function setAuthorizationAuthenticationTime(?int $timestamp): void
+    {
+        $this->authorizationAuthenticationTime = $timestamp;
     }
 
     public function setValidatedAuthorizationCode(
         int $authorizationCodeId,
         ?string $nonce,
-        DateTimeImmutable $authenticatedAt,
+        ?int $authTime = null,
     ): string {
         $this->authorizationCodeId = $authorizationCodeId;
         $this->authorizationNonce = $nonce;
-        $this->authenticatedAt = $authenticatedAt;
+        $this->authorizationAuthenticationTime = $authTime;
         $this->refreshTokenId = null;
         $this->refreshFamilyId ??= (string) Str::uuid();
 
@@ -52,7 +55,7 @@ final class OAuthContext
         $this->refreshFamilyId = $refreshFamilyId;
         $this->authorizationCodeId = null;
         $this->authorizationNonce = null;
-        $this->authenticatedAt = null;
+        $this->authorizationAuthenticationTime = null;
     }
 
     public function authorizationCodeId(): ?int
@@ -65,9 +68,9 @@ final class OAuthContext
         return $this->authorizationNonce;
     }
 
-    public function authenticatedAt(): ?DateTimeImmutable
+    public function authorizationAuthenticationTime(): ?int
     {
-        return $this->authenticatedAt;
+        return $this->authorizationAuthenticationTime;
     }
 
     public function refreshTokenId(): ?int
@@ -110,7 +113,7 @@ final class OAuthContext
     {
         $this->authorizationCodeId = null;
         $this->authorizationNonce = null;
-        $this->authenticatedAt = null;
+        $this->authorizationAuthenticationTime = null;
         $this->refreshTokenId = null;
         $this->refreshFamilyId = null;
         $this->pendingRefreshFamilies = [];
