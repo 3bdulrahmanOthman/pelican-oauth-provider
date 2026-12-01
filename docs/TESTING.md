@@ -315,7 +315,13 @@ These results do not verify HTTP routes, consent, sessions, MFA, Filament resour
 - `php artisan schedule:list` shows `0 0 * * * php artisan oauth-provider:prune` on the real panel.
 - The harness is local research tooling and is not committed. It does not prove unattended scheduler execution over time, browser rendering of command output, or release readiness.
 
-## Phase 8 verification (2026-12-01, in progress)
+## Phase 8 verification (2026-12-01, complete)
+
+### Plugin lifecycle on the live panel
+
+- After a verified `pg_dump` backup (`pg_restore --list` clean), the full lifecycle was run against the staging panel. `p:plugin:disable` flipped `meta.status` and the provider correctly refused all protocol requests (discovery `404`); re-enabling restored `200`. The installed folder (0.1.0, Phase 8 era) was then synced to the 0.2.0 release form. `p:plugin:uninstall oauth-provider --delete` removed the manifest entry, deleted the folder, and rolled back all five migrations — `information_schema` counted zero `oauth_provider_*` tables and discovery returned `404`.
+- Recovery: `pg_restore --clean --if-exists` from the backup restored all five plugin tables plus panel data; the release-form folder was recopied, `p:plugin:composer` and `p:plugin:install` re-ran, and the panel came back fully healthy: `enabled` / `0.2.0`, discovery and JWKS serving, the daily prune schedule registered, and the active signing key intact (same `kid`). The pruning command ran and reported zero deletions.
+- Operational note discovered and documented: `--delete` leaves the reinstalled plugin folder root-owned, so the subsequent `p:plugin:install` fails with `Permission denied` on `plugin.json` until `chown www-data:www-data` is applied. This is recorded in `INSTALL.md` so operators do not hit it blind.
 
 ### Client-credential rotation lock (race closed)
 

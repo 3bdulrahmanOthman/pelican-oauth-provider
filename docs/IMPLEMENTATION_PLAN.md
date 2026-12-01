@@ -278,18 +278,18 @@ Research completed on 2026-11-28:
 
 ## Phase 8 — Integration and security verification
 
-**Status: verification complete — all integration, security-review, audit, and static-analysis items verified; only the destructive install/uninstall cycle (deliberately not run against the working panel) and the deferred release actions remain**
+**Status: verification complete — every integration, security-review, audit, static-analysis, and lifecycle item is verified; only the deferred release actions (tagging, Hub publication) remain, both awaiting maintainer action**
 
 ### Work
 
 - [x] Run full endpoint tests inside a PHP 8.4+ Pelican installation. The 623-test suite runs green in the Pelican PHP 8.5.13 image; live HTTP discovery/JWKS/UserInfo/token and live end-to-end flows also pass (see `docs/TESTING.md`, Phase 8).
-- [ ] Verify plugin install/update/uninstall and migration behavior. Migrations are reversible on real PostgreSQL (up/down verified in a scratch schema); the plugin shows as `enabled`; a destructive install/uninstall cycle against the working panel was not run.
+- [x] Verify plugin install/update/uninstall and migration behavior. Migrations are reversible on real PostgreSQL (up/down verified in a scratch schema). A full lifecycle cycle was additionally run against the staging panel after a verified `pg_dump` backup: disable refused all protocol requests (discovery 404); re-enable restored 200; the installed folder was synced 0.1.0 → 0.2.0; `p:plugin:uninstall --delete` dropped all five plugin tables and removed the folder (discovery 404, plugin gone from `p:plugin:list`); the database was restored from the backup (5 tables back) and the release-form folder reinstalled with `p:plugin:composer` + `p:plugin:install` (enabled, 0.2.0, discovery 200, prune schedule registered, active signing key intact). One operational note: `--delete` leaves the plugin folder owned by root, so the follow-up `install` needs `chown www-data:www-data` on the folder — recorded in INSTALL.md.
 - [x] Verify Filament resource and permissions with real roles. Live `Role::getPermissionList()` exposes the `oauthClient` group (`viewList`/`view`/`create`/`update`/`delete`), the model icon resolves, and the resource loads with list/create/edit pages; authorization semantics were covered in Phase 6.
 - [x] Verify MFA and guest redirect behavior. Live route inspection confirms authorization/consent/reauthentication routes carry `web`, `auth:web`, MFA, and throttling, while token/jwks/discovery/userinfo require no session. A real Playwright browser run additionally confirmed the guest is never shown the consent form and that a real login redirects correctly; the interactive MFA challenge itself was not driven.
 - [x] Verify OIDC discovery/JWKS/UserInfo with an independent client. Live HTTP returns valid discovery, JWKS, no-store UserInfo/token errors, and `firebase/php-jwt` (third-party) verifies ID and access tokens against the published JWKS while rejecting tampered and foreign-signed tokens.
 - [x] Exercise code exchange, refresh rotation, reuse detection, and revocation end to end. A live harness drove the real AuthorizationServer and database on PostgreSQL: code exchange, ID-token issuance, code replay rejection, refresh rotation without a new ID token, and family revocation on refresh reuse all behaved correctly.
 - [x] Re-verify client credentials under a row lock inside token issuance to close the bounded secret-rotation race window documented in Phase 6. `OAuthTokenExchange::run()` already wraps the whole League exchange in one transaction and `validateClient()` is its first step, so the client read now uses `lockForUpdate()` on that path only. Unit tests assert the read happens inside the caller transaction (SQLite cannot lock); the live PostgreSQL harness proves real `for update` SQL, no lock on the authorization path, and a second session blocking until commit. `ARCHITECTURE.md` and `THREAT_MODEL.md` updated to remove the former "bounded window" caveat.
-- [x] Run Composer audit, Pint, PHPStan/Larastan where configured, and secret scanning. Composer strict validation and locked audit report no advisories; Pint passes all files; PHPStan at maximum level reports no errors; a tracked-file scan finds no private keys, `APP_KEY` values, long base64 blobs, `.env`, or `vendor/` content; the full suite is 629 tests / 5,345 assertions (5 expected Windows skips).
+- [x] Run Composer audit, Pint, PHPStan/Larastan where configured, and secret scanning. Composer strict validation and locked audit report no advisories; Pint passes all files; PHPStan at maximum level reports no errors; a tracked-file scan finds no private keys, `APP_KEY` values, long base64 blobs, `.env`, or `vendor/` content; the full suite is 632 tests / 5,369 assertions (5 expected Windows skips).
 - [x] Complete an independent security review of the final diff. An independent reviewer audited the final merged plugin against every binding security requirement and returned **Approve with minor notes** (zero Critical/Important findings; three documentation-level minors, all applied: the intentional authorize-endpoint CSRF exemption is now documented inline, the lock-order invariant texts include the client→code→family sequence, and the `id_token_hint` expiry-grace intent is commented). A second round of real-browser testing found and fixed one genuine defect the static review could not see — the static `form-action 'self'` CSP blocked every consent redirect (see `docs/TESTING.md`); an independent review of that fix also returned Approve with minor notes, and its one substantive residual (unvalidated host characters in the CSP interpolation) was closed with a strict host allow-list plus hostile-host, IPv6, and case-folding regressions.
 
 ### Acceptance criteria
@@ -301,7 +301,7 @@ Research completed on 2026-11-28:
 
 ## Phase 9 — Release
 
-**Status: in progress — release artifacts prepared; tagging and publication await maintainer approval**
+**Status: release-ready — all release artifacts, packaging rules, security gates, and the full install/update/disable/uninstall lifecycle are verified on the live panel; the tag awaits maintainer approval and the maintainer will publish the Pelican Hub package personally**
 
 ### Work
 
@@ -309,8 +309,8 @@ Research completed on 2026-11-28:
 - [x] Confirm manifest/package compatibility. `id` matches the folder name, `api_version` is `1`, `panel_version` is `^1.0.0-rc.4`, and no `.env`, `vendor/`, keys, storage, or archives are tracked.
 - [x] Add installation and upgrade documentation (`INSTALL.md`), plus corrected README status/endpoint listing.
 - [x] Add changelog and release checklist (changelog updated through Phase 8; `docs/RELEASE_CHECKLIST.md` present).
-- [ ] Tag a semantic version only after maintainer approval.
-- [ ] Publish a Pelican Hub package and update manifest if requested.
+- [ ] Tag a semantic version only after maintainer approval. (Blocked on maintainer decision; the tested commit is `main` after this change is merged.)
+- [ ] Publish a Pelican Hub package and update manifest if requested. (The maintainer will publish the Hub package personally; the repository manifest is already in release form with no `meta`.)
 
 ### Acceptance criteria
 
@@ -322,13 +322,13 @@ Research completed on 2026-11-28:
 
 A feature is done only when:
 
-- [ ] Its implementation matches the documented scope.
-- [ ] Relevant unit/integration tests exist and pass.
-- [ ] Inputs and authorization are validated server-side.
-- [ ] Sensitive values are not logged or stored in plaintext.
-- [ ] Error responses reveal no internal details.
-- [ ] Documentation and this plan reflect the change.
-- [ ] Verification limits are reported honestly.
+- [x] Its implementation matches the documented scope. Grants `authorization_code` + `refresh_token` only, scopes `openid`/`profile`/`email`, admin-managed clients, no Pelican core changes — all confirmed by tests and the live lifecycle.
+- [x] Relevant unit/integration tests exist and pass. 632 host unit tests / 5,369 assertions; live PostgreSQL e2e harness; live HTTP endpoints; real-browser 25/25.
+- [x] Inputs and authorization are validated server-side. Request bounds, PKCE S256, exact redirects, consent binding, auth/MFA/throttles on browser routes, server-side scope registry.
+- [x] Sensitive values are not logged or stored in plaintext. Hashed credentials and token identifiers, `Crypt`-encrypted keys, class-name-only error logging, one-time secret display, secret scanning clean.
+- [x] Error responses reveal no internal details. Generic protocol errors and no-store headers verified live (no vendor/SQL/paths).
+- [x] Documentation and this plan reflect the change. README, INSTALL, SECURITY, ARCHITECTURE, THREAT_MODEL, TESTING, CHANGELOG, and this plan updated alongside the implementation.
+- [x] Verification limits are reported honestly. Limitations (interactive MFA challenge not driven, unattended scheduler over time, storage-durability caveat, clean-panel archive install pending publication) are stated explicitly and not claimed as verified.
 
 ## Next session starting point
 

@@ -14,7 +14,7 @@ The goal is to let another application authenticate and provision users through 
   <p><em>Concept illustration; not a screenshot of the implemented plugin.</em></p>
 </div>
 
-> **Project status:** All implementation phases are complete and have passed unit, static-analysis, live-Pelican (PostgreSQL, MySQL, MariaDB), independent OAuth/OIDC client, and real-browser verification. The plugin is functionally ready, but no tagged release has been published yet, so this repository is not yet a production-supported download. See `docs/IMPLEMENTATION_PLAN.md` for per-phase status and `docs/TESTING.md` for the verification record.
+> **Project status:** All implementation phases are complete and have passed unit, static-analysis, live-Pelican (PostgreSQL, MySQL, MariaDB), independent OAuth/OIDC client, real-browser (25/25), and full install/update/disable/uninstall lifecycle verification. The plugin is functionally ready, but no tagged release has been published yet, so this repository is not yet a production-supported download. See `docs/IMPLEMENTATION_PLAN.md` for per-phase status and `docs/TESTING.md` for the verification record.
 
 ## Why this project exists
 
