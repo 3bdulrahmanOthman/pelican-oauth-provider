@@ -278,7 +278,7 @@ Research completed on 2026-11-28:
 
 ## Phase 8 — Integration and security verification
 
-**Status: in progress — protocol, key, permission, migration, and locking verification complete on the live Pelican install; remaining: composer/static/secret scan and independent security review**
+**Status: verification complete — all integration, security-review, audit, and static-analysis items verified; only the destructive install/uninstall cycle (deliberately not run against the working panel) and the deferred release actions remain**
 
 ### Work
 
@@ -289,8 +289,8 @@ Research completed on 2026-11-28:
 - [x] Verify OIDC discovery/JWKS/UserInfo with an independent client. Live HTTP returns valid discovery, JWKS, no-store UserInfo/token errors, and `firebase/php-jwt` (third-party) verifies ID and access tokens against the published JWKS while rejecting tampered and foreign-signed tokens.
 - [x] Exercise code exchange, refresh rotation, reuse detection, and revocation end to end. A live harness drove the real AuthorizationServer and database on PostgreSQL: code exchange, ID-token issuance, code replay rejection, refresh rotation without a new ID token, and family revocation on refresh reuse all behaved correctly.
 - [x] Re-verify client credentials under a row lock inside token issuance to close the bounded secret-rotation race window documented in Phase 6. `OAuthTokenExchange::run()` already wraps the whole League exchange in one transaction and `validateClient()` is its first step, so the client read now uses `lockForUpdate()` on that path only. Unit tests assert the read happens inside the caller transaction (SQLite cannot lock); the live PostgreSQL harness proves real `for update` SQL, no lock on the authorization path, and a second session blocking until commit. `ARCHITECTURE.md` and `THREAT_MODEL.md` updated to remove the former "bounded window" caveat.
-- [ ] Run Composer audit, Pint, PHPStan/Larastan where configured, and secret scanning.
-- [ ] Complete an independent security review of the final diff.
+- [x] Run Composer audit, Pint, PHPStan/Larastan where configured, and secret scanning. Composer strict validation and locked audit report no advisories; Pint passes all files; PHPStan at maximum level reports no errors; a tracked-file scan finds no private keys, `APP_KEY` values, long base64 blobs, `.env`, or `vendor/` content; the full suite is 629 tests / 5,345 assertions (5 expected Windows skips).
+- [x] Complete an independent security review of the final diff. An independent reviewer audited the final merged plugin against every binding security requirement and returned **Approve with minor notes** (zero Critical/Important findings; three documentation-level minors, all applied: the intentional authorize-endpoint CSRF exemption is now documented inline, the lock-order invariant texts include the client→code→family sequence, and the `id_token_hint` expiry-grace intent is commented). A second round of real-browser testing found and fixed one genuine defect the static review could not see — the static `form-action 'self'` CSP blocked every consent redirect (see `docs/TESTING.md`); an independent review of that fix also returned Approve with minor notes, and its one substantive residual (unvalidated host characters in the CSP interpolation) was closed with a strict host allow-list plus hostile-host, IPv6, and case-folding regressions.
 
 ### Acceptance criteria
 

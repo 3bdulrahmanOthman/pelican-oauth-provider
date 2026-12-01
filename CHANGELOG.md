@@ -29,6 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
+- The consent page's `Content-Security-Policy` now permits exactly the validated redirect origin in `form-action` (fail-closed parsing of scheme/host/port, strict host allow-list). Browsers enforce `form-action` across the post-submission redirect chain, so the previous static `form-action 'self'` silently blocked every approve and deny redirect to the client in real browsers. Found and fixed during real-browser verification; covered by `ConsentCspFormActionTest`.
+
 - Replay of consumed authorization codes or rotated refresh tokens now revokes the complete legitimate family even when League's opaque credential payload has already expired.
 - Authorization-code replay preflight now requires client binding, the exact redirect binding, and valid S256 proof, preventing public-client requests with missing or incorrect proof from revoking the legitimate family.
 - Authorization requests now reject malformed S256 challenge lengths, characters, and noncanonical base64url padding bits before consent instead of issuing an unredeemable code.
