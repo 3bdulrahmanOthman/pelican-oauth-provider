@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PanelAuth\OAuthProvider\Tests\Services;
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PanelAuth\OAuthProvider\Models\AccessToken;
 use PanelAuth\OAuthProvider\Models\RefreshToken;
@@ -115,6 +116,66 @@ final class OAuthReplayRevocationServiceTest extends DatabaseTestCase
         self::assertNotNull($code->refresh()->revoked_at);
         self::assertNotNull($access->refresh()->revoked_at);
         self::assertNotNull($refresh->refresh()->revoked_at);
+    }
+
+    public function test_it_acquires_family_locks_in_a_stable_sorted_order(): void
+    {
+        $client = $this->makeClient();
+        $userId = $this->insertUser();
+        $unordered = [
+            '00000000-0000-4000-8000-0000000000c3',
+            '00000000-0000-4000-8000-0000000000a1',
+            '00000000-0000-4000-8000-0000000000b2',
+        ];
+
+        foreach ($unordered as $familyId) {
+            $this->makeTokenFamily($client->id, $userId, ['refresh_family_id' => $familyId]);
+        }
+
+        $sorted = $unordered;
+        sort($sorted, SORT_STRING);
+
+        // Overlapping revocations must acquire shared family rows in the same
+        // order, otherwise two replay cleanups could deadlock. lockAll() sorts
+        // and de-duplicates first; observe the per-family lookups it issues.
+        self::assertSame($sorted, $this->lockOrder($unordered));
+        self::assertSame($sorted, $this->lockOrder(array_reverse($unordered)));
+        self::assertSame($sorted, $this->lockOrder(array_merge($unordered, $unordered)));
+    }
+
+    /**
+     * @param  list<string>  $familyIds
+     * @return list<string>
+     */
+    private function lockOrder(array $familyIds): array
+    {
+        $observed = [];
+
+        $listener = function ($query) use (&$observed): void {
+            $sql = strtolower((string) $query->sql);
+
+            if (! str_starts_with($sql, 'select') || ! str_contains($sql, 'oauth_provider_token_families')) {
+                return;
+            }
+
+            foreach ($query->bindings as $binding) {
+                if (is_string($binding) && str_starts_with($binding, '00000000-0000-4000-8000-')) {
+                    $observed[] = $binding;
+                    break;
+                }
+            }
+        };
+
+        DB::listen($listener);
+
+        try {
+            (new TokenFamilyService)->lockAll($familyIds);
+        } finally {
+            // No unsubscribe API; the guard below keeps later listeners idle.
+            $observed = array_values(array_unique($observed));
+        }
+
+        return $observed;
     }
 
     public function test_revocation_is_idempotent(): void

@@ -278,7 +278,7 @@ Research completed on 2026-11-28:
 
 ## Phase 8 — Integration and security verification
 
-**Status: pending**
+**Status: in progress — client-credential rotation lock closed and verified; remaining verification work outstanding**
 
 ### Work
 
@@ -288,7 +288,7 @@ Research completed on 2026-11-28:
 - [ ] Verify MFA and guest redirect behavior.
 - [ ] Verify OIDC discovery/JWKS/UserInfo with an independent client.
 - [ ] Exercise code exchange, refresh rotation, reuse detection, and revocation end to end.
-- [ ] Re-verify client credentials under a row lock inside token issuance to close the bounded secret-rotation race window documented in Phase 6.
+- [x] Re-verify client credentials under a row lock inside token issuance to close the bounded secret-rotation race window documented in Phase 6. `OAuthTokenExchange::run()` already wraps the whole League exchange in one transaction and `validateClient()` is its first step, so the client read now uses `lockForUpdate()` on that path only. Unit tests assert the read happens inside the caller transaction (SQLite cannot lock); the live PostgreSQL harness proves real `for update` SQL, no lock on the authorization path, and a second session blocking until commit. `ARCHITECTURE.md` and `THREAT_MODEL.md` updated to remove the former "bounded window" caveat.
 - [ ] Run Composer audit, Pint, PHPStan/Larastan where configured, and secret scanning.
 - [ ] Complete an independent security review of the final diff.
 

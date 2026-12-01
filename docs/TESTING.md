@@ -315,6 +315,23 @@ These results do not verify HTTP routes, consent, sessions, MFA, Filament resour
 - `php artisan schedule:list` shows `0 0 * * * php artisan oauth-provider:prune` on the real panel.
 - The harness is local research tooling and is not committed. It does not prove unattended scheduler execution over time, browser rendering of command output, or release readiness.
 
+## Phase 8 verification (2026-12-01, in progress)
+
+### Client-credential rotation lock (race closed)
+
+- `ClientRepository::validateClient()` now reads the client row with `lockForUpdate()` on the token-issuance path only. Because `OAuthTokenExchange::run()` already wraps the entire League exchange in one transaction and `validateClient()` is its first step, the row stays locked from validation until the newly issued tokens commit; a concurrent secret rotation locks the same row and cannot commit in between. The authorization read path is unchanged and does not lock.
+- Unit coverage (`ClientRepositoryLockingTest`, 7 tests) asserts the security-relevant precondition on SQLite, which has no row locks: the client read executes inside the caller's transaction (so the lock is held until commit), the authorization path opens no transaction, unsupported grants are rejected before any client lookup, and a wrong secret still takes the locked read first.
+- `OAuthReplayRevocationServiceTest` adds a deadlock-safety regression proving `TokenFamilyService::lockAll()` acquires shared family rows in sorted order. Mutation-tested: removing the `sort()` makes the test fail.
+
+### Live PostgreSQL proof
+
+- A bootstrapped harness inside the Pelican PHP 8.5.13 / Laravel 13.43.0 / PostgreSQL 16 image passed every check: token validation accepts a public client, token issuance emits a real `for update` read, the authorization path does not lock, session A acquires the row lock, session B (an independent PDO connection with `lock_timeout=750ms`) is blocked while session A holds the lock, and session B proceeds after commit. Panels run at `read committed` isolation, so this is the effective guarantee.
+
+### Live end-to-end OAuth/OIDC flow
+
+- A second bootstrapped harness drives the real `AuthorizationServer`, repositories, signing keys, and database (consent approved programmatically) inside a rolled-back transaction and passed 12 checks: authorization returns a code and preserves `state`; code exchange returns access and ID tokens and leaks no client secret; replaying the authorization code is rejected; refresh rotation returns a new refresh token and omits an ID token; reusing a rotated refresh token is rejected and revokes the whole family; and the revocation service accepts the access token.
+- Limitation: the authenticated browser consent UI, login/session, MFA challenge, and console rendering are not exercised by either harness. Browser validation remains unavailable and is not claimed. The end-to-end harness approves consent programmatically, so it proves protocol behavior through the plugin's real services, not the rendered Filament/Blade pages.
+
 ## Known environment limitation
 
 The original development host has PHP 8.2.12. It can run isolated tests and syntax checks, but it cannot execute Pelican, Filament 5, Laravel 13, or full integration tests that require PHP 8.4+. The Phase 2 live checks were run separately in a Pelican Docker container with PHP 8.5.13; do not infer later-phase integration results from the host unit suite.

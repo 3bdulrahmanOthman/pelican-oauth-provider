@@ -46,7 +46,7 @@ final class ClientRepository implements ClientRepositoryInterface
             return false;
         }
 
-        $client = $this->findActiveClient($clientIdentifier);
+        $client = $this->findActiveClient($clientIdentifier, lock: true);
 
         if ($client === null || $this->parseRedirectUris($client->redirect_uris) === null) {
             return false;
@@ -67,9 +67,25 @@ final class ClientRepository implements ClientRepositoryInterface
         }
     }
 
-    private function findActiveClient(string $clientIdentifier): ?OAuthClient
+    /**
+     * Loads an active client for token issuance under a row lock.
+     *
+     * Token issuance runs inside one transaction, so this locking read is held
+     * until commit. A concurrent administrator secret rotation also locks the
+     * client row; whichever transaction commits first wins, so a secret that
+     * was valid at validation time cannot be used to finish issuance after the
+     * secret has been rotated. When no transaction is open the database
+     * releases the lock immediately, preserving read-only behaviour.
+     */
+    private function findActiveClient(string $clientIdentifier, bool $lock = false): ?OAuthClient
     {
-        return OAuthClient::usable()->where('client_id', $clientIdentifier)->first();
+        $query = OAuthClient::usable()->where('client_id', $clientIdentifier);
+
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        return $query->first();
     }
 
     /** @return  list<string>|null  */
