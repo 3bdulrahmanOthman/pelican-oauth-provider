@@ -301,14 +301,14 @@ Research completed on 2026-11-28:
 
 ## Phase 9 — Release
 
-**Status: pending**
+**Status: in progress — release artifacts prepared; tagging and publication await maintainer approval**
 
 ### Work
 
-- [ ] Remove runtime `meta` from `plugin.json`.
-- [ ] Confirm manifest/package compatibility.
-- [ ] Add installation and upgrade documentation.
-- [ ] Add changelog and release checklist.
+- [x] Remove runtime `meta` from `plugin.json` (the committed manifest is already the release form; Pelican injects `meta` only into the installed copy).
+- [x] Confirm manifest/package compatibility. `id` matches the folder name, `api_version` is `1`, `panel_version` is `^1.0.0-rc.4`, and no `.env`, `vendor/`, keys, storage, or archives are tracked.
+- [x] Add installation and upgrade documentation (`INSTALL.md`), plus corrected README status/endpoint listing.
+- [x] Add changelog and release checklist (changelog updated through Phase 8; `docs/RELEASE_CHECKLIST.md` present).
 - [ ] Tag a semantic version only after maintainer approval.
 - [ ] Publish a Pelican Hub package and update manifest if requested.
 

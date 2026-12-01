@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - League entity adapters and client/scope/code/access/refresh repositories, request-scoped exchange metadata, secure grants, transactional single-use code redemption, rotating refresh tokens, and durable token-family replay revocation.
 - Token-family migration `005` with deterministic family locking, descendant-rotation serialization, orphan-token revocation, and savepoint-compatible credential insertion.
 - Stored redirect policy enforcement, exact loopback port matching, explicit loopback HTTP opt-in, and thirty-calendar-day refresh-token lifetimes.
+- HTTP authorization, form-encoded consent, token, revocation, UserInfo, discovery, and JWKS endpoints, with strict request bounds, throttling, `no-store` on sensitive responses, and generic error rendering.
+- RS256 signing-key lifecycle (bootstrap, rotation, retention, pruning) and JWT access/ID-token issuance with initial-only ID tokens.
+- Filament 5 OAuth-client administration with `oauthClient` permissions, policy enforcement, one-time secret display, and transactional secret rotation.
+- Maintenance commands `oauth-provider:keys`, `oauth-provider:prune`, `oauth-provider:invalidate-grants`, and `oauth-provider:reencrypt-signing-keys`, plus a daily non-overlapping pruning schedule.
+- Installation, upgrade, and operator runbooks (`INSTALL.md`, `SECURITY.md`, `docs/ARCHITECTURE.md`, `docs/RELEASE_CHECKLIST.md`).
 
 ### Security
 
@@ -30,10 +35,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Code-only replay recovers family identifiers through durable access-token links when a family anchor is missing.
 - Failed exchanges roll back new tokens before family revocation is committed in a separate transaction.
 - Replay-revocation or logging failures no longer replace the original protocol error; cleanup logs contain only the exception class.
+- Token issuance and the revocation endpoint now read the client row under a transaction-held row lock, so a concurrent admin secret rotation cannot commit between client validation and token issuance; row-lock ordering is uniform (client → family → child token) to avoid deadlock with the rotation and replay paths.
+- Maintenance commands print only key IDs, timestamps, and deletion counts; credential and key pruning never delete the active signing key, never delete unexpired credentials, and retain revoked-but-unexpired refresh tokens for replay detection.
 
 ### Planned
 
-- HTTP authorization-code and refresh-token endpoints, discovery, JWKS, ID tokens, and UserInfo.
-- Mandatory PKCE `S256` and explicit consent enforcement at the HTTP layer.
-- Signing-key rotation and active-key management.
-- Filament client administration and custom permissions.
+- Tag the first semantic release after maintainer approval.
+- Publish the Pelican Hub package and `update.json` if requested.
+- Optional: broaden OIDC discovery metadata to include additional recommended fields.
