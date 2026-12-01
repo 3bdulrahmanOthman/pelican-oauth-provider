@@ -332,6 +332,26 @@ These results do not verify HTTP routes, consent, sessions, MFA, Filament resour
 - A second bootstrapped harness drives the real `AuthorizationServer`, repositories, signing keys, and database (consent approved programmatically) inside a rolled-back transaction and passed 12 checks: authorization returns a code and preserves `state`; code exchange returns access and ID tokens and leaks no client secret; replaying the authorization code is rejected; refresh rotation returns a new refresh token and omits an ID token; reusing a rotated refresh token is rejected and revokes the whole family; and the revocation service accepts the access token.
 - Limitation: the authenticated browser consent UI, login/session, MFA challenge, and console rendering are not exercised by either harness. Browser validation remains unavailable and is not claimed. The end-to-end harness approves consent programmatically, so it proves protocol behavior through the plugin's real services, not the rendered Filament/Blade pages.
 
+### Independent OIDC client and live endpoints
+
+- Real HTTP against the running panel (`http://localhost:18080`) returned `200` with `application/json` for `/.well-known/openid-configuration` and `/oauth/jwks`. Discovery advertises `authorization_code` and `refresh_token` grants, `S256`, `RS256`, the `openid`/`profile`/`email` scopes, and a `jwks_uri` under the advertised issuer.
+- `GET /oauth/userinfo` without a token returns `401` with `WWW-Authenticate: Bearer realm="oauth-provider"`, body `{"error":"invalid_token"}`, and `Cache-Control: no-store, private`. A malformed token request returns `401 invalid_client` with the same no-store policy. JWKS is publicly cacheable (`no-cache, public`) as intended.
+- A harness issued tokens through the plugin, then verified them with `firebase/php-jwt` — an independent third-party implementation, not the plugin's validator — against the JWKS fetched over HTTP. It confirmed ID-token signature validity, `iss`, `aud`, immutable-uuid `sub`, a five-minute-or-less lifetime, and no `email_verified: true`. A tampered ID token and an HS256 foreign-signed token both fail independent verification. Access tokens verify with the same key set and carry `sub` and `jti`.
+- `auth_time` and `nonce` are intentionally absent when the consent controller is bypassed; the plugin only emits `auth_time` from a trusted login-session record and never fabricates it. This harness therefore asserts their honest absence rather than their presence.
+
+### Migration lifecycle (real PostgreSQL)
+
+- Each of the five plugin migrations ran `up()` then `down()` against a throwaway PostgreSQL schema on the live server. All five create only their documented table and all five drop it, in reverse order. The real panel tables were confirmed intact before and after. The harness never mutated the panel's own schema.
+- The plugin appears as `enabled` / `0.1.0` / `admin` in `php artisan p:plugin:list`, and `p:plugin:install|update|uninstall|disable` are available. A destructive install/uninstall cycle against the user's working panel was deliberately not run; migration reversibility is proven directly instead.
+
+### Filament resource and permissions (live)
+
+- On the real panel, `Role::getPermissionList()` includes the `oauthClient` group with `viewList`, `view`, `create`, `update`, and `delete`; `Role::getModelIcon('oauthClient')` returns `tabler-key`; the resource class loads and exposes list/create/edit pages. Presence is confirmed, not authorization semantics (Phase 6 already exercised restricted-role denial and root-admin bypass).
+
+### MFA and guest middleware (structural, live route table)
+
+- The live router confirms `oauth-provider.authorize`, `oauth-provider.consent`, and `oauth-provider.reauthenticate` all carry the `web` group, `auth:web`, Pelican's `RequireTwoFactorAuthentication` middleware, and a throttle. `oauth-provider.token`, `oauth-provider.jwks`, `oauth-provider.discovery`, and `oauth-provider.userinfo` require neither `auth:web` nor MFA. This proves the middleware wiring, not an interactive MFA challenge or browser login flow, which remain unverified without a browser.
+
 ## Known environment limitation
 
 The original development host has PHP 8.2.12. It can run isolated tests and syntax checks, but it cannot execute Pelican, Filament 5, Laravel 13, or full integration tests that require PHP 8.4+. The Phase 2 live checks were run separately in a Pelican Docker container with PHP 8.5.13; do not infer later-phase integration results from the host unit suite.
