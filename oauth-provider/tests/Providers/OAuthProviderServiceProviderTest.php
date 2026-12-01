@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace PanelAuth\OAuthProvider\Tests\Providers;
 
+use Carbon\Carbon;
 use Illuminate\Auth\Access\Gate;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Auth\Access\Gate as GateContract;
+use InvalidArgumentException;
 use League\OAuth2\Server\Repositories\AccessTokenRepositoryInterface;
 use League\OAuth2\Server\Repositories\AuthCodeRepositoryInterface;
 use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
@@ -22,6 +24,7 @@ use PanelAuth\OAuthProvider\Repositories\ClientRepository;
 use PanelAuth\OAuthProvider\Repositories\RefreshTokenRepository;
 use PanelAuth\OAuthProvider\Repositories\ScopeRepository;
 use PanelAuth\OAuthProvider\ResponseTypes\OidcBearerTokenResponse;
+use PanelAuth\OAuthProvider\Services\CredentialPruner;
 use PanelAuth\OAuthProvider\Services\EncryptedKeyStore;
 use PanelAuth\OAuthProvider\Services\JwtKeyService;
 use PanelAuth\OAuthProvider\Services\JwtTokenService;
@@ -127,7 +130,32 @@ final class OAuthProviderServiceProviderTest extends DatabaseTestCase
         self::assertArrayHasKey('oauthClient', FakePelicanRole::$customModelIcons);
     }
 
-    private function registerProvider(?bool $allowLoopbackHttp = null, int $retentionSeconds = 7200): Container
+    public function test_credential_pruner_uses_the_configured_grace_window(): void
+    {
+        $clientId = $this->insertClient();
+        $userId = $this->insertUser();
+        $this->makeRefreshToken($clientId, $userId, ['expires_at' => '2026-11-29 11:59:59']);
+        $this->capsule->getConnection()->table('oauth_provider_token_families')
+            ->where('refresh_family_id', '00000000-0000-4000-8000-000000000001')
+            ->update(['created_at' => '2026-11-29 11:59:59', 'updated_at' => '2026-11-29 11:59:59']);
+
+        $pruner = $this->registerProvider(null, 7200, 0)->make(CredentialPruner::class);
+        $counts = $pruner->prune(Carbon::now()->toDateTimeImmutable());
+
+        self::assertSame(1, $counts['refresh_tokens']);
+        self::assertSame(1, $counts['token_families']);
+    }
+
+    public function test_credential_pruner_rejects_invalid_grace_configuration(): void
+    {
+        $container = $this->registerProvider(null, 7200, 'soon');
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $container->make(CredentialPruner::class);
+    }
+
+    private function registerProvider(?bool $allowLoopbackHttp = null, int $retentionSeconds = 7200, int|string|null $graceSeconds = null): Container
     {
         $container = $this->capsule->getContainer();
         $config = $container->make('config');
@@ -142,6 +170,10 @@ final class OAuthProviderServiceProviderTest extends DatabaseTestCase
 
         if ($allowLoopbackHttp !== null) {
             $oauthConfig['allow_loopback_http'] = $allowLoopbackHttp;
+        }
+
+        if ($graceSeconds !== null) {
+            $oauthConfig['pruning'] = ['grace_seconds' => $graceSeconds];
         }
 
         $config['oauth-provider'] = $oauthConfig;

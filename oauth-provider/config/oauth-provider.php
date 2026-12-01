@@ -18,4 +18,8 @@ return [
         'rsa_bits' => 3072,
         'retention_seconds' => filter_var(env('OAUTH_PROVIDER_KEY_RETENTION_SECONDS', 7200), FILTER_VALIDATE_INT),
     ],
+
+    'pruning' => [
+        'grace_seconds' => filter_var(env('OAUTH_PROVIDER_PRUNE_GRACE_SECONDS', 86400), FILTER_VALIDATE_INT),
+    ],
 ];
