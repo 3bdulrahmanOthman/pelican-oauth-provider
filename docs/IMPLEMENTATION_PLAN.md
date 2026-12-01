@@ -251,21 +251,30 @@ Research completed on 2026-11-28:
 
 ## Phase 7 — Commands, scheduling, and maintenance
 
-**Status: pending**
+**Status: implementation, automated acceptance verification, and live Pelican harness complete; browser validation unavailable; not production-ready**
 
 ### Work
 
-- [ ] Add `oauth-provider:keys` command.
-- [ ] Add `oauth-provider:prune` command.
-- [ ] Schedule daily pruning without overlapping.
-- [ ] Document key generation and rotation runbooks.
+- [x] Add `oauth-provider:keys` command (`--generate`, `--rotate`, status table; never prints key material; mutually exclusive flags).
+- [x] Add `oauth-provider:prune` command (per-category counts, generic failures).
+- [x] Schedule daily pruning without overlapping (`daily()->withoutOverlapping()` via `callAfterResolving(Schedule::class)`).
+- [x] Document key generation and rotation runbooks (`SECURITY.md`, `ARCHITECTURE.md`, `THREAT_MODEL.md`).
 
 ### Acceptance criteria
 
-- Commands never print private keys or secrets.
-- Pruning cannot delete the active signing key or keys still needed for unexpired tokens.
-- Re-running commands is safe.
-- Scheduling does not create overlapping pruning processes.
+- [x] Commands never print private keys or secrets.
+- [x] Pruning cannot delete the active signing key or keys still needed for unexpired tokens (expiry plus grace; retired keys retained for at least 3,660 seconds).
+- [x] Re-running commands is safe (idempotent deletes and key operations; reruns report zero deletions).
+- [x] Scheduling does not create overlapping pruning processes (cache-backed mutex).
+
+### Verification
+
+- Windows/PHP 8.2.12: 615 tests, 5,233 assertions, five expected platform skips. Linux/PHP 8.5.13 in the Pelican image: 615 tests, 5,240 assertions, no skips. Pint passes 158 files; maximum-level PHPStan reports no errors; strict Composer validation and locked audit pass.
+- A live PHP 8.5.13/Laravel 13.43.0/Filament 5.11.4 harness passed 37 checks covering command registration, schedule registration, key generation/rotation/status output, pruning inside a rolled-back transaction, generic failure handling, and manifest preservation; `schedule:list` shows the daily prune task.
+- `CredentialPruner` deletes credential rows only after `expires_at < now - grace` (default 86,400 seconds), keeps revoked-but-unexpired refresh tokens, removes families only when unreferenced and older than the cutoff, prunes retired keys past retention while never deleting the active key, and runs chunked deletes in one transaction with key pruning in a separate failure domain.
+- An independent review returned **Approve with minor notes**. Remediation: driver-returned identifiers are normalized from native integers or numeric strings with fail-closed rejection of anything else (so PostgreSQL stringified bigints cannot abort pruning permanently); a chunk that matches rows but deletes none now fails closed instead of spinning; the prune command commits and reports credential counts before key pruning, so a key-store failure exits non-zero without discarding committed credential deletions; the status table uses an ASCII placeholder instead of an em dash; and a regression pins the 3,660-second retention floor as covering the one-hour access-token lifetime.
+- The cutoff preserves the caller's timezone; an earlier `createFromTimestamp()` implementation forced UTC and was caught by a grace-zero regression test.
+- Limitations: SQLite unit tests do not exercise the long-running scheduler daemon or filesystem lock contention; unattended scheduled execution over time and real-browser output are not claimed.
 
 ## Phase 8 — Integration and security verification
 

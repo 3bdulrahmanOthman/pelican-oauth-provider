@@ -9,6 +9,7 @@ use DateInterval;
 use Illuminate\Auth\Events\CurrentDeviceLogout;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Contracts\Container\Container;
@@ -26,6 +27,8 @@ use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
 use League\OAuth2\Server\Repositories\RefreshTokenRepositoryInterface;
 use League\OAuth2\Server\Repositories\ScopeRepositoryInterface;
 use PanelAuth\OAuthProvider\Console\Commands\InvalidateGrantsCommand;
+use PanelAuth\OAuthProvider\Console\Commands\KeysCommand;
+use PanelAuth\OAuthProvider\Console\Commands\PruneCommand;
 use PanelAuth\OAuthProvider\Console\Commands\ReencryptSigningKeysCommand;
 use PanelAuth\OAuthProvider\Contracts\KeyEncryptor;
 use PanelAuth\OAuthProvider\Encryption\LaravelKeyEncryptor;
@@ -41,6 +44,7 @@ use PanelAuth\OAuthProvider\Repositories\ClientRepository;
 use PanelAuth\OAuthProvider\Repositories\RefreshTokenRepository;
 use PanelAuth\OAuthProvider\Repositories\ScopeRepository;
 use PanelAuth\OAuthProvider\ResponseTypes\OidcBearerTokenResponse;
+use PanelAuth\OAuthProvider\Services\CredentialPruner;
 use PanelAuth\OAuthProvider\Services\EncryptedKeyStore;
 use PanelAuth\OAuthProvider\Services\Issuer;
 use PanelAuth\OAuthProvider\Services\JwtKeyService;
@@ -162,6 +166,16 @@ final class OAuthProviderServiceProvider extends ServiceProvider
             return new EncryptedKeyStore($directory, $app->make(KeyEncryptor::class), $rsaBits);
         });
 
+        $this->app->bind(CredentialPruner::class, function (Container $app): CredentialPruner {
+            $graceSeconds = data_get($app->make('config'), 'oauth-provider.pruning.grace_seconds', 86400);
+
+            if (! is_int($graceSeconds) || $graceSeconds < 0) {
+                throw new InvalidArgumentException('The OAuth provider pruning grace configuration is invalid.');
+            }
+
+            return new CredentialPruner($app->make(JwtKeyService::class), $graceSeconds);
+        });
+
         if ($this->app->bound(Gate::class)) {
             $this->app->make(Gate::class)->policy(OAuthClient::class, OAuthClientPolicy::class);
         }
@@ -228,8 +242,14 @@ final class OAuthProviderServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([
                 InvalidateGrantsCommand::class,
+                KeysCommand::class,
+                PruneCommand::class,
                 ReencryptSigningKeysCommand::class,
             ]);
+
+            $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
+                $schedule->command(PruneCommand::class)->daily()->withoutOverlapping();
+            });
         }
 
         $this->app->make(Factory::class)->addNamespace('oauth-provider', __DIR__.'/../../resources/views');

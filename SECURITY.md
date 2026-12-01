@@ -78,3 +78,23 @@ Use Laravel's `APP_PREVIOUS_KEYS` transition to keep encrypted signing keys, ses
 Existing League-encrypted codes and refresh tokens intentionally cannot decrypt after `APP_KEY` changes because the plugin derives a domain-separated payload key directly from the current application key. Laravel previous-key decryption does not apply to that derived key. JWT access and ID tokens remain signed by the retained RSA keys and still require unexpired, unrevoked database state; the invalidation step revokes all outstanding OAuth grants, so clients must obtain new ones.
 
 If verification fails during the transition, keep the old key in `APP_PREVIOUS_KEYS` and the provider disabled. Restore the protected database/key-directory backup only under the approved recovery procedure. Removing the previous key before required encrypted data has migrated causes fail-closed decryption failures.
+
+## Signing-key generation and rotation
+
+RSA signing keys are separate from Laravel's `APP_KEY`. The plugin bootstraps its first key automatically when the provider is enabled; operators can also manage keys explicitly. None of these commands print private key material, and rerunning them is safe.
+
+1. Inspect the current keys from the Pelican application directory: `php artisan oauth-provider:keys`. The table lists each key ID, creation and retirement timestamps (UTC), and which key is active. If no keys exist, the command says so without creating one.
+2. To create the first key without waiting for traffic: `php artisan oauth-provider:keys --generate`. The command is idempotent — an existing active key is reused, never replaced.
+3. To rotate signing keys (routine hygiene or suspected key compromise): `php artisan oauth-provider:keys --rotate`. A new key is generated, activated, and the previous key is retired. Retired keys remain in JWKS and can still validate unexpired tokens until the retention window (`OAUTH_PROVIDER_KEY_RETENTION_SECONDS`, default 7200, minimum 3660) expires. Rotation does not revoke grants and does not require a maintenance window.
+4. After rotation, verify `GET /oauth/jwks` lists both the new and retained keys and that a fresh authorization-code exchange succeeds. Clients that cache JWKS pick up the new key on their next refresh.
+5. If a signing key may have been exposed, rotate immediately and additionally revoke the affected clients' credentials through the admin panel's client-secret rotation, which revokes that client's token families, access tokens, refresh tokens, and pending authorization codes.
+
+`--generate` and `--rotate` cannot be combined. Store backups of the key directory protected by the same controls as `APP_KEY`; a key-directory backup is only useful together with the application key that encrypts it.
+
+## Credential pruning and scheduling
+
+`php artisan oauth-provider:prune` deletes expired authorization codes, access tokens, and refresh tokens once their expiry plus a grace window (`OAUTH_PROVIDER_PRUNE_GRACE_SECONDS`, default 86400) has passed, removes token families that no longer have any referencing tokens and were last updated before that window, and prunes retired signing keys past their retention window. It never deletes the active signing key, never deletes unexpired credentials, and keeps revoked-but-unexpired refresh tokens so replay detection still works. Credential deletions are committed in one transaction and their per-category counts are printed before signing-key pruning runs; if key pruning then fails, the command exits non-zero with a generic message and the already-committed credential deletions stand. The command is safe to rerun.
+
+The plugin registers this command on Laravel's scheduler as a daily task with `withoutOverlapping()`, which uses a cache-backed mutex to prevent a slow run from overlapping the next scheduled run. For the schedule to execute, the panel host must run Laravel's scheduler cron (`php artisan schedule:run` every minute). Verify registration with `php artisan schedule:list`; if a run is stuck after a host failure, `php artisan schedule:clear-cache` releases the mutex.
+
+Pruning is non-destructive to live grants and may run while the provider is enabled. Do not shorten the grace window below the longest credential lifetime you need for replay detection, and do not set the signing-key retention below its 3660-second minimum — the plugin rejects invalid values.

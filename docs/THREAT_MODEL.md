@@ -43,6 +43,10 @@
 | Keep using tokens after a client secret rotation | Rotation locks the client row and transactionally revokes the client's token families, access tokens, refresh tokens, and pending authorization codes; a request already in flight with the old secret can complete, but surviving access tokens expire within one hour and surviving refresh tokens require the new secret |
 | Recover a stored client secret from the panel | Hash-only storage, hidden hash attribute, one-time plaintext display, no secret form fields or table columns |
 | Read a one-time secret from notification storage | The secret transits Filament's cache-backed mailbox under a session-scoped key only until the next request consumes it; use hardened cache/session drivers, restrict administrator access, and dismiss the persistent notification after copying |
+| Delete signing keys still needed for token validation | Pruning never deletes the active key; retired keys are retained for at least 3660 seconds, covering the one-hour access-token lifetime; retention and grace configuration are validated and fail closed |
+| Disable refresh replay detection through pruning | Expired credential rows are deleted only after the grace window; revoked-but-unexpired refresh tokens and families with any referencing token are retained |
+| Leak key material through maintenance commands | Commands print only key IDs, timestamps, and deletion counts; failures are generic without paths, dependency messages, or stack traces |
+| Overlapping pruning runs corrupt state | The daily schedule uses a `withoutOverlapping()` cache mutex; credential deletes are idempotent and key pruning is serialized under the exclusive key-store lock |
 | Brute-force token/client credentials | Strict endpoint throttles, high-entropy values, generic errors |
 | Run stale consent after account/client changes | Expiry, user/client validation, revocation checks, and request binding |
 | Treat unverified email as verified | Never emit `email_verified: true` without a trustworthy Pelican source |
