@@ -359,6 +359,8 @@ These results do not verify HTTP routes, consent, sessions, MFA, Filament resour
 - This run required the documented loopback-dev opt-in (`OAUTH_PROVIDER_ALLOW_LOOPBACK_HTTP=true`) because the test redirect is `http://localhost`; with it off the plugin correctly rejected the registration (the earlier 401 was the security policy working). The variable was restored to `false` afterwards.
 - Browser evidence closes the prior "browser validation unavailable" limitation for the consent/login/redirect/token path. The interactive MFA challenge and deny-path consent were not separately exercised; MFA is otherwise confirmed structurally on the route table.
 
+- An independent review returned **With fixes** (one Medium, two Low). Remediation: the revocation endpoint now authenticates and revokes inside one transaction, so `validateClient()`'s lock is real there and follows the same client→family order as issuance (previously it ran outside any transaction, making the new lock a silent no-op and inverting the order); the lock-order invariant is documented on `ClientRepository::findActiveClient()` and in `ARCHITECTURE.md`; and a regression asserts the revocation client read occurs at transaction level 1. No deadlock is introduced today because the only family-first path (a refresh exchange) never re-takes the client row.
+
 ## Known environment limitation
 
 The original development host has PHP 8.2.12. It can run isolated tests and syntax checks, but it cannot execute Pelican, Filament 5, Laravel 13, or full integration tests that require PHP 8.4+. The Phase 2 live checks were run separately in a Pelican Docker container with PHP 8.5.13; do not infer later-phase integration results from the host unit suite.

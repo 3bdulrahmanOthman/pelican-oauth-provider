@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PanelAuth\OAuthProvider\Tests\Http;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use PanelAuth\OAuthProvider\Http\Controllers\RevocationController;
 use PanelAuth\OAuthProvider\Http\OAuthErrorResponder;
 use PanelAuth\OAuthProvider\Http\Psr7HttpAdapter;
@@ -358,6 +359,37 @@ final class RevocationEndpointTest extends HttpTestCase
         ], [], [], ['CONTENT_TYPE' => 'application/x-www-form-urlencoded']);
         self::assertSame(200, $invoke($bodyRequest)->getStatusCode());
         self::assertNotNull(TokenFamily::query()->firstOrFail()->revoked_at);
+    }
+
+    #[Test]
+    public function revocation_authenticates_the_client_inside_a_transaction(): void
+    {
+        $client = $this->createClient(['confidential' => false, 'secret' => null]);
+        $tokens = $this->issueTokens($client, $this->createUser());
+        $tokens->assertOk();
+        $refreshToken = $tokens->json('refresh_token');
+        self::assertIsString($refreshToken);
+
+        $levels = [];
+        DB::listen(function ($query) use (&$levels): void {
+            $sql = strtolower((string) $query->sql);
+
+            if (str_starts_with($sql, 'select') && str_contains($sql, 'oauth_provider_clients')) {
+                $levels[] = DB::connection()->transactionLevel();
+            }
+        });
+
+        $this->post('/oauth/revoke', [
+            'client_id' => $client->client_id,
+            'token' => $refreshToken,
+        ])->assertOk();
+
+        self::assertNotEmpty($levels, 'The revocation path must read the client row.');
+        self::assertContains(
+            1,
+            $levels,
+            'The revocation client read must run inside a transaction so its row lock is real.',
+        );
     }
 
     #[Test]

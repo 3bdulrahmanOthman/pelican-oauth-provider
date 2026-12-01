@@ -70,12 +70,19 @@ final class ClientRepository implements ClientRepositoryInterface
     /**
      * Loads an active client for token issuance under a row lock.
      *
+     * Lock-order invariant: every path that takes more than one row lock
+     * acquires the client row first, then the token family, then child token
+     * rows (issuance, secret rotation, and revocation all follow this order).
+     * This function is the client-row step, so a call must run inside the
+     * caller's transaction for the lock to persist to commit; outside a
+     * transaction the database releases it immediately, which is a harmless
+     * no-op but provides no protection.
+     *
      * Token issuance runs inside one transaction, so this locking read is held
      * until commit. A concurrent administrator secret rotation also locks the
      * client row; whichever transaction commits first wins, so a secret that
      * was valid at validation time cannot be used to finish issuance after the
-     * secret has been rotated. When no transaction is open the database
-     * releases the lock immediately, preserving read-only behaviour.
+     * secret has been rotated.
      */
     private function findActiveClient(string $clientIdentifier, bool $lock = false): ?OAuthClient
     {
