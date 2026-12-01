@@ -352,6 +352,13 @@ These results do not verify HTTP routes, consent, sessions, MFA, Filament resour
 
 - The live router confirms `oauth-provider.authorize`, `oauth-provider.consent`, and `oauth-provider.reauthenticate` all carry the `web` group, `auth:web`, Pelican's `RequireTwoFactorAuthentication` middleware, and a throttle. `oauth-provider.token`, `oauth-provider.jwks`, `oauth-provider.discovery`, and `oauth-provider.userinfo` require neither `auth:web` nor MFA. This proves the middleware wiring, not an interactive MFA challenge or browser login flow, which remain unverified without a browser.
 
+### Real-browser consent flow (Playwright, live Docker panel)
+
+- A Playwright (Chromium 1.65.1, headless) script drove the real Pelican UI at `http://localhost:18080` end to end and passed 16/16 checks: the login page renders the Filament email/password fields; a real credential sign-in leaves `/login`; the authorization URL renders a server-side consent screen naming the client, showing the redirect URL and requested scopes (`openid`, `profile`, `email`) with a trust warning; clicking **Approve** redirects to the registered callback with an authorization code and the preserved `state`; posting that code with the PKCE verifier to `/oauth/token` returns `200` with `access_token` and `id_token` under `Cache-Control: no-store`; and a fresh unauthenticated browser never sees the consent form.
+- The rendered consent text was captured verbatim ("Authorize Playwright test client … Only approve this request if you trust the application and recognize the redirect URL. Deny Approve"). Tokens persisted (`access=1 refresh=1 families=1 codes=1`), then the temporary client and its credentials were deleted.
+- This run required the documented loopback-dev opt-in (`OAUTH_PROVIDER_ALLOW_LOOPBACK_HTTP=true`) because the test redirect is `http://localhost`; with it off the plugin correctly rejected the registration (the earlier 401 was the security policy working). The variable was restored to `false` afterwards.
+- Browser evidence closes the prior "browser validation unavailable" limitation for the consent/login/redirect/token path. The interactive MFA challenge and deny-path consent were not separately exercised; MFA is otherwise confirmed structurally on the route table.
+
 ## Known environment limitation
 
 The original development host has PHP 8.2.12. It can run isolated tests and syntax checks, but it cannot execute Pelican, Filament 5, Laravel 13, or full integration tests that require PHP 8.4+. The Phase 2 live checks were run separately in a Pelican Docker container with PHP 8.5.13; do not infer later-phase integration results from the host unit suite.
