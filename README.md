@@ -14,7 +14,7 @@ The goal is to let another application authenticate and provision users through 
   <p><em>Concept illustration; not a screenshot of the implemented plugin.</em></p>
 </div>
 
-> **Project status:** Repository/security primitives, schema/models, and the League repository/replay-protection layer are implemented and verified. HTTP endpoints, consent/MFA integration, JWT key services, Filament administration, and release verification remain incomplete. This repository is not ready for production installation yet.
+> **Project status:** All implementation phases are complete and have passed unit, static-analysis, live-Pelican (PostgreSQL, MySQL, MariaDB), independent OAuth/OIDC client, and real-browser verification. The plugin is functionally ready, but no tagged release has been published yet, so this repository is not yet a production-supported download. See `docs/IMPLEMENTATION_PLAN.md` for per-phase status and `docs/TESTING.md` for the verification record.
 
 ## Why this project exists
 
@@ -43,7 +43,6 @@ This project will provide:
 | `POST` | `/oauth/revoke` | Revoke tokens |
 | `GET` | `/oauth/userinfo` | Return claims allowed by token scopes |
 | `GET` | `/.well-known/openid-configuration` | OIDC discovery |
-| `GET` | `/.well-known/oauth-authorization-server` | OAuth metadata |
 | `GET` | `/oauth/jwks` | Public signing keys |
 
 ## Security defaults
