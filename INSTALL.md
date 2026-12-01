@@ -96,7 +96,7 @@ Then complete one real authorization-code exchange from a client application wit
    Migrations run in filename order and are reversible; each migration's `down()` drops only the table it created. Migrations are verified reversible on PostgreSQL.
 3. Re-run the verification steps above. If the release notes list breaking changes, follow their specific instructions.
 
-Do not run a destructive `p:plugin:uninstall` on a production panel unless you intend to drop the OAuth tables; uninstalling rolls back the plugin migrations.
+Do not run a destructive `p:plugin:uninstall` on a production panel unless you intend to drop the OAuth tables; uninstalling rolls back the plugin migrations. If you do run `--delete` and later want to reinstall, the deleted-and-removed folder leaves files owned by the CLI user (often root); run `chown -R www-data:www-data plugins/oauth-provider` before reinstalling so the installer can write `plugin.json`.
 
 ## Rotating the application key
 

@@ -110,12 +110,12 @@ These risks require operational controls: least-privilege administrators, protec
 
 ## Security verification
 
-Before release:
+Verified before release (2026-12-01):
 
-- [ ] Run abuse-case tests for every row above.
-- [ ] Review all routes for correct middleware and response caching.
-- [ ] Inspect database schema and logs for sensitive plaintext.
+- [x] Run abuse-case tests for every row above. Each row maps to evidence: unit tests (redirect exactness, PKCE S256 canonicalization, scope registry, hashed storage, throttles, pruning), live PostgreSQL harness (row locks, replay, family revocation, concurrency), live HTTP (no-store, UserInfo, discovery, JWKS), real-browser Playwright 25/25 (guest denial, deny/approve redirects, token lifecycle, client secret non-exposure via one-time display tests).
+- [x] Review all routes for correct middleware and response caching. Live router inspection confirms `web`/`auth:web`/MFA/throttle on authorize, consent, and reauthenticate; token/jwks/discovery/userinfo carry no session; `no-store` verified live on token and UserInfo responses.
+- [x] Inspect database schema and logs for sensitive plaintext. Schema tests assert hash-only credential columns; logs checked during the full lifecycle and browser runs contain only exception class names, never secrets, tokens, or payloads.
 - [x] Inspect key files and JWKS for private-key leakage.
 - [x] Test concurrency and replay behavior on the supported database.
-- [ ] Run dependency audit and secret scanning.
-- [ ] Complete an independent review focused on authentication and authorization boundaries.
+- [x] Run dependency audit and secret scanning. Composer locked audit: no advisories. Tracked-file scan: no private keys, `APP_KEY` values, long base64 blobs, `.env`, `vendor/`, or research data.
+- [x] Complete an independent review focused on authentication and authorization boundaries. Independent audits returned Approve (full plugin) and Approve with minor notes (CSP fix); all substantive findings were remediated and regression-tested.
