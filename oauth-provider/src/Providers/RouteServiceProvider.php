@@ -66,6 +66,15 @@ final class RouteServiceProvider extends ServiceProvider
                 Route::prefix('oauth')
                     ->middleware([PreventOAuthResponseCaching::class, EnsureOAuthProviderEnabled::class])
                     ->group(function (): void {
+                        // Intentional CSRF exemption on the authorize endpoint:
+                        // OIDC clients (including form_post response_mode
+                        // callers) POST cross-site authorization requests that
+                        // cannot carry a Pelican session token. The endpoint is
+                        // compensated instead by an exact Origin check against
+                        // the registered redirect origin in
+                        // PrepareOAuthAuthorization, and it never issues a code
+                        // or mutates grants - code issuance happens only in the
+                        // CSRF-protected consent POST below.
                         Route::match(['GET', 'POST'], 'authorize', [AuthorizationController::class, '__invoke'])
                             ->withoutMiddleware([
                                 VerifyCsrfToken::class,

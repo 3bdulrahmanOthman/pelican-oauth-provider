@@ -213,6 +213,13 @@ final class JwtTokenService
             $notBefore = $this->numericDate($token->claims()->get('nbf'));
             $now = $this->clock->now()->getTimestamp();
 
+            // id_token_hint validation: small clock-skew allowances on iat/nbf
+            // (60s) are standard. The 600s exp grace is intentional and
+            // independent of `prompt`: OIDC permits an id_token_hint slightly
+            // past expiry (e.g. a recently expired session hint), while
+            // signature, issuer, audience, and subject binding are still
+            // strictly verified here. Never raise this to accept long-dead
+            // hints.
             if ($tokenType !== 'id_token'
                 || ! is_string($subject)
                 || $subject === ''

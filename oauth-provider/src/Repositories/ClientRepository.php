@@ -73,6 +73,10 @@ final class ClientRepository implements ClientRepositoryInterface
      * Lock-order invariant: every path that takes more than one row lock
      * acquires the client row first, then the token family, then child token
      * rows (issuance, secret rotation, and revocation all follow this order).
+     * The rotation transaction X-locks the authorization-code row before the
+     * family row, giving client -> code -> family -> children; because the
+     * code row is always taken before its family and never after, no path
+     * creates a cycle, and this client-row step remains first everywhere.
      * This function is the client-row step, so a call must run inside the
      * caller's transaction for the lock to persist to commit; outside a
      * transaction the database releases it immediately, which is a harmless
