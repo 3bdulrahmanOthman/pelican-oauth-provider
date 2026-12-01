@@ -315,6 +315,52 @@ These results do not verify HTTP routes, consent, sessions, MFA, Filament resour
 - `php artisan schedule:list` shows `0 0 * * * php artisan oauth-provider:prune` on the real panel.
 - The harness is local research tooling and is not committed. It does not prove unattended scheduler execution over time, browser rendering of command output, or release readiness.
 
+## Phase 8 verification (2026-12-01, in progress)
+
+### Client-credential rotation lock (race closed)
+
+- `ClientRepository::validateClient()` now reads the client row with `lockForUpdate()` on the token-issuance path only. Because `OAuthTokenExchange::run()` already wraps the entire League exchange in one transaction and `validateClient()` is its first step, the row stays locked from validation until the newly issued tokens commit; a concurrent secret rotation locks the same row and cannot commit in between. The authorization read path is unchanged and does not lock.
+- Unit coverage (`ClientRepositoryLockingTest`, 7 tests) asserts the security-relevant precondition on SQLite, which has no row locks: the client read executes inside the caller's transaction (so the lock is held until commit), the authorization path opens no transaction, unsupported grants are rejected before any client lookup, and a wrong secret still takes the locked read first.
+- `OAuthReplayRevocationServiceTest` adds a deadlock-safety regression proving `TokenFamilyService::lockAll()` acquires shared family rows in sorted order. Mutation-tested: removing the `sort()` makes the test fail.
+
+### Live PostgreSQL proof
+
+- A bootstrapped harness inside the Pelican PHP 8.5.13 / Laravel 13.43.0 / PostgreSQL 16 image passed every check: token validation accepts a public client, token issuance emits a real `for update` read, the authorization path does not lock, session A acquires the row lock, session B (an independent PDO connection with `lock_timeout=750ms`) is blocked while session A holds the lock, and session B proceeds after commit. Panels run at `read committed` isolation, so this is the effective guarantee.
+
+### Live end-to-end OAuth/OIDC flow
+
+- A second bootstrapped harness drives the real `AuthorizationServer`, repositories, signing keys, and database (consent approved programmatically) inside a rolled-back transaction and passed 12 checks: authorization returns a code and preserves `state`; code exchange returns access and ID tokens and leaks no client secret; replaying the authorization code is rejected; refresh rotation returns a new refresh token and omits an ID token; reusing a rotated refresh token is rejected and revokes the whole family; and the revocation service accepts the access token.
+- Limitation: the authenticated browser consent UI, login/session, MFA challenge, and console rendering are not exercised by either harness. Browser validation remains unavailable and is not claimed. The end-to-end harness approves consent programmatically, so it proves protocol behavior through the plugin's real services, not the rendered Filament/Blade pages.
+
+### Independent OIDC client and live endpoints
+
+- Real HTTP against the running panel (`http://localhost:18080`) returned `200` with `application/json` for `/.well-known/openid-configuration` and `/oauth/jwks`. Discovery advertises `authorization_code` and `refresh_token` grants, `S256`, `RS256`, the `openid`/`profile`/`email` scopes, and a `jwks_uri` under the advertised issuer.
+- `GET /oauth/userinfo` without a token returns `401` with `WWW-Authenticate: Bearer realm="oauth-provider"`, body `{"error":"invalid_token"}`, and `Cache-Control: no-store, private`. A malformed token request returns `401 invalid_client` with the same no-store policy. JWKS is publicly cacheable (`no-cache, public`) as intended.
+- A harness issued tokens through the plugin, then verified them with `firebase/php-jwt` — an independent third-party implementation, not the plugin's validator — against the JWKS fetched over HTTP. It confirmed ID-token signature validity, `iss`, `aud`, immutable-uuid `sub`, a five-minute-or-less lifetime, and no `email_verified: true`. A tampered ID token and an HS256 foreign-signed token both fail independent verification. Access tokens verify with the same key set and carry `sub` and `jti`.
+- `auth_time` and `nonce` are intentionally absent when the consent controller is bypassed; the plugin only emits `auth_time` from a trusted login-session record and never fabricates it. This harness therefore asserts their honest absence rather than their presence.
+
+### Migration lifecycle (real PostgreSQL)
+
+- Each of the five plugin migrations ran `up()` then `down()` against a throwaway PostgreSQL schema on the live server. All five create only their documented table and all five drop it, in reverse order. The real panel tables were confirmed intact before and after. The harness never mutated the panel's own schema.
+- The plugin appears as `enabled` / `0.1.0` / `admin` in `php artisan p:plugin:list`, and `p:plugin:install|update|uninstall|disable` are available. A destructive install/uninstall cycle against the user's working panel was deliberately not run; migration reversibility is proven directly instead.
+
+### Filament resource and permissions (live)
+
+- On the real panel, `Role::getPermissionList()` includes the `oauthClient` group with `viewList`, `view`, `create`, `update`, and `delete`; `Role::getModelIcon('oauthClient')` returns `tabler-key`; the resource class loads and exposes list/create/edit pages. Presence is confirmed, not authorization semantics (Phase 6 already exercised restricted-role denial and root-admin bypass).
+
+### MFA and guest middleware (structural, live route table)
+
+- The live router confirms `oauth-provider.authorize`, `oauth-provider.consent`, and `oauth-provider.reauthenticate` all carry the `web` group, `auth:web`, Pelican's `RequireTwoFactorAuthentication` middleware, and a throttle. `oauth-provider.token`, `oauth-provider.jwks`, `oauth-provider.discovery`, and `oauth-provider.userinfo` require neither `auth:web` nor MFA. This proves the middleware wiring, not an interactive MFA challenge or browser login flow, which remain unverified without a browser.
+
+### Real-browser consent flow (Playwright, live Docker panel)
+
+- A Playwright (Chromium 1.65.1, headless) script drove the real Pelican UI at `http://localhost:18080` end to end and passed 16/16 checks: the login page renders the Filament email/password fields; a real credential sign-in leaves `/login`; the authorization URL renders a server-side consent screen naming the client, showing the redirect URL and requested scopes (`openid`, `profile`, `email`) with a trust warning; clicking **Approve** redirects to the registered callback with an authorization code and the preserved `state`; posting that code with the PKCE verifier to `/oauth/token` returns `200` with `access_token` and `id_token` under `Cache-Control: no-store`; and a fresh unauthenticated browser never sees the consent form.
+- The rendered consent text was captured verbatim ("Authorize Playwright test client … Only approve this request if you trust the application and recognize the redirect URL. Deny Approve"). Tokens persisted (`access=1 refresh=1 families=1 codes=1`), then the temporary client and its credentials were deleted.
+- This run required the documented loopback-dev opt-in (`OAUTH_PROVIDER_ALLOW_LOOPBACK_HTTP=true`) because the test redirect is `http://localhost`; with it off the plugin correctly rejected the registration (the earlier 401 was the security policy working). The variable was restored to `false` afterwards.
+- Browser evidence closes the prior "browser validation unavailable" limitation for the consent/login/redirect/token path. The interactive MFA challenge and deny-path consent were not separately exercised; MFA is otherwise confirmed structurally on the route table.
+
+- An independent review returned **With fixes** (one Medium, two Low). Remediation: the revocation endpoint now authenticates and revokes inside one transaction, so `validateClient()`'s lock is real there and follows the same client→family order as issuance (previously it ran outside any transaction, making the new lock a silent no-op and inverting the order); the lock-order invariant is documented on `ClientRepository::findActiveClient()` and in `ARCHITECTURE.md`; and a regression asserts the revocation client read occurs at transaction level 1. No deadlock is introduced today because the only family-first path (a refresh exchange) never re-takes the client row.
+
 ## Known environment limitation
 
 The original development host has PHP 8.2.12. It can run isolated tests and syntax checks, but it cannot execute Pelican, Filament 5, Laravel 13, or full integration tests that require PHP 8.4+. The Phase 2 live checks were run separately in a Pelican Docker container with PHP 8.5.13; do not infer later-phase integration results from the host unit suite.

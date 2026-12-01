@@ -278,17 +278,17 @@ Research completed on 2026-11-28:
 
 ## Phase 8 — Integration and security verification
 
-**Status: pending**
+**Status: in progress — protocol, key, permission, migration, and locking verification complete on the live Pelican install; remaining: composer/static/secret scan and independent security review**
 
 ### Work
 
-- [ ] Run full endpoint tests inside a PHP 8.4+ Pelican installation.
-- [ ] Verify plugin install/update/uninstall and migration behavior.
-- [ ] Verify Filament resource and permissions with real roles.
-- [ ] Verify MFA and guest redirect behavior.
-- [ ] Verify OIDC discovery/JWKS/UserInfo with an independent client.
-- [ ] Exercise code exchange, refresh rotation, reuse detection, and revocation end to end.
-- [ ] Re-verify client credentials under a row lock inside token issuance to close the bounded secret-rotation race window documented in Phase 6.
+- [x] Run full endpoint tests inside a PHP 8.4+ Pelican installation. The 623-test suite runs green in the Pelican PHP 8.5.13 image; live HTTP discovery/JWKS/UserInfo/token and live end-to-end flows also pass (see `docs/TESTING.md`, Phase 8).
+- [ ] Verify plugin install/update/uninstall and migration behavior. Migrations are reversible on real PostgreSQL (up/down verified in a scratch schema); the plugin shows as `enabled`; a destructive install/uninstall cycle against the working panel was not run.
+- [x] Verify Filament resource and permissions with real roles. Live `Role::getPermissionList()` exposes the `oauthClient` group (`viewList`/`view`/`create`/`update`/`delete`), the model icon resolves, and the resource loads with list/create/edit pages; authorization semantics were covered in Phase 6.
+- [x] Verify MFA and guest redirect behavior. Live route inspection confirms authorization/consent/reauthentication routes carry `web`, `auth:web`, MFA, and throttling, while token/jwks/discovery/userinfo require no session. A real Playwright browser run additionally confirmed the guest is never shown the consent form and that a real login redirects correctly; the interactive MFA challenge itself was not driven.
+- [x] Verify OIDC discovery/JWKS/UserInfo with an independent client. Live HTTP returns valid discovery, JWKS, no-store UserInfo/token errors, and `firebase/php-jwt` (third-party) verifies ID and access tokens against the published JWKS while rejecting tampered and foreign-signed tokens.
+- [x] Exercise code exchange, refresh rotation, reuse detection, and revocation end to end. A live harness drove the real AuthorizationServer and database on PostgreSQL: code exchange, ID-token issuance, code replay rejection, refresh rotation without a new ID token, and family revocation on refresh reuse all behaved correctly.
+- [x] Re-verify client credentials under a row lock inside token issuance to close the bounded secret-rotation race window documented in Phase 6. `OAuthTokenExchange::run()` already wraps the whole League exchange in one transaction and `validateClient()` is its first step, so the client read now uses `lockForUpdate()` on that path only. Unit tests assert the read happens inside the caller transaction (SQLite cannot lock); the live PostgreSQL harness proves real `for update` SQL, no lock on the authorization path, and a second session blocking until commit. `ARCHITECTURE.md` and `THREAT_MODEL.md` updated to remove the former "bounded window" caveat.
 - [ ] Run Composer audit, Pint, PHPStan/Larastan where configured, and secret scanning.
 - [ ] Complete an independent security review of the final diff.
 
