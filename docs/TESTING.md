@@ -17,7 +17,7 @@ Run with PHP 8.2+ and the plugin's Composer development dependencies. These test
 Preferred command:
 
 ```bash
-cd oauth-provider
+cd .  # repository root is the plugin folder
 composer test
 ```
 
@@ -55,7 +55,7 @@ Run against the database engine used by the target Pelican installation. These t
 Run with the PHP 8.2 development lane and Orchestra Testbench Core. These tests exercise real Laravel routing, session, CSRF, authentication, middleware, controller, response, and exception behavior against the plugin providers:
 
 ```bash
-cd oauth-provider
+cd .  # repository root is the plugin folder
 vendor/bin/phpunit tests/Http
 ```
 
@@ -66,7 +66,7 @@ They cover discovery, JWKS, authorization, consent, token exchange, revocation, 
 Run the real console commands and encrypted key store through the HTTP harness's Laravel container:
 
 ```bash
-cd oauth-provider
+cd .  # repository root is the plugin folder
 vendor/bin/phpunit tests/Console
 ```
 
@@ -175,7 +175,7 @@ Use an independent OAuth/OIDC client, not only internal helpers:
 Before merging:
 
 ```bash
-cd oauth-provider
+cd .  # repository root is the plugin folder
 composer test
 composer lint
 composer analyse
@@ -375,7 +375,7 @@ The original development host has PHP 8.2.12. It can run isolated tests and synt
 On Windows/XAMPP installations where OpenSSL reports that its configuration file cannot be found, point the test process at a suitable OpenSSL configuration. The current Git Bash host runs the suite with:
 
 ```bash
-cd oauth-provider
+cd .  # repository root is the plugin folder
 OPENSSL_CONF=/dev/null composer test
 ```
 

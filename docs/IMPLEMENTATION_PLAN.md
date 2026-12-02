@@ -48,7 +48,7 @@ Research completed on 2026-11-28:
 
 ### Work
 
-- [x] Add valid `oauth-provider/plugin.json`.
+- [x] Add valid `plugin.json` at the repository root.
 - [x] Add `OAuthProviderPlugin`, service providers, and config file.
 - [x] Add Composer development metadata and committed lockfile.
 - [x] Implement `RedirectUriValidator`.

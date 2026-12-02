@@ -24,8 +24,8 @@ Build a clean, secure Pelican Panel plugin that acts as an OAuth 2.0 authorizati
 
 - Target Pelican `^1.0.0-rc.4`, plugin API `1`, Laravel `13`, Filament `5`, PHP `8.4+`.
 - Keep source syntax compatible with PHP 8.2 where practical so pure tests can run locally.
-- Plugin code belongs under `oauth-provider/src/`, not `app/`.
-- Plugin folder name and manifest `id` must both be `oauth-provider`.
+- Plugin code belongs under `src/` at the repository root (the repo IS the plugin folder for Hub publishing), not `app/`.
+- Plugin manifest `id` must be `oauth-provider`. The repository root is the plugin folder (Hub publishing requires `plugin.json` at the repo root); the Hub names the download zip root after the id, so the repository directory name itself may differ.
 - Namespace: `PanelAuth\OAuthProvider`.
 - Use PSR-12, strict types, typed properties, explicit return types, and constructor property promotion.
 - Prefer small services and framework primitives over speculative abstraction.

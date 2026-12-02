@@ -6,7 +6,6 @@
 
 # Composer dependencies and caches
 /vendor/
-/oauth-provider/vendor/
 /composer.lock.tmp
 /.composer/
 
@@ -34,7 +33,6 @@ Thumbs.db
 *.pem
 *.key
 /storage/oauth-provider/
-/oauth-provider/storage/
 /.oauth-provider-keys/
 
 # Logs
