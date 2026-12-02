@@ -16,7 +16,6 @@ Thanks for helping improve Pelican OAuth Provider. Security, standards complianc
 3. Install the isolated plugin dependencies:
 
    ```bash
-   cd oauth-provider
    composer install --no-interaction --no-scripts --no-plugins
    ```
 

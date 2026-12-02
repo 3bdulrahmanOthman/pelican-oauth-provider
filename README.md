@@ -82,27 +82,33 @@ This project will provide:
 │   ├── IMPLEMENTATION_PLAN.md Ordered work and completion criteria
 │   ├── ARCHITECTURE.md        Components and data flow
 │   ├── THREAT_MODEL.md        Assets, boundaries, abuse cases, controls
-│   └── TESTING.md             Local and Pelican integration test strategy
-├── oauth-provider/            Installable Pelican plugin folder
-│   ├── config/
-│   ├── database/migrations/
-│   ├── resources/views/
-│   ├── routes/
-│   ├── src/
-│   └── tests/
-├── AGENTS.md                  Durable instructions for coding agents
+│   └── TESTING.md             Local and Pelican integration testing
+├── config/                   Plugin configuration (repository root)
+├── database/migrations/      Plugin migrations
+├── resources/views/          Server-rendered consent and reauthentication pages
+├── src/                      Plugin source (PanelAuth\OAuthProvider)
+├── tests/                    Host unit suite
+├── plugin.json               Pelican plugin manifest (Hub release form)
+├── composer.json             Development dependencies (not shipped)
+├── AGENTS.md                 Durable instructions for coding agents
 ├── CONTRIBUTING.md
 ├── CODE_OF_CONDUCT.md
 ├── SECURITY.md
 └── LICENSE
 ```
 
+The plugin files live at the repository root because the Pelican Hub builds
+its downloadable package from the repository archive and requires
+`plugin.json` at the root. Development-only files (docs, tests, CI, this
+README) are excluded from the package by `.gitattributes` `export-ignore`
+rules, and the Hub names the zip root folder after the plugin id.
+
 ## Local development
 
 A local PHP 8.2 installation can run syntax checks and isolated unit tests, but Pelican itself requires PHP 8.4 or 8.5.
 
 ```bash
-cd oauth-provider
+cd .  # repository root is the plugin folder
 composer install --no-interaction --no-scripts --no-plugins
 composer test
 ```

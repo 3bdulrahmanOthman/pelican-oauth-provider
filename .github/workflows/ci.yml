@@ -32,24 +32,19 @@ jobs:
           tools: composer:v2
 
       - name: Validate Composer metadata
-        working-directory: oauth-provider
         run: composer validate --strict
 
       - name: Install locked dependencies
-        working-directory: oauth-provider
         run: composer install --prefer-dist --no-interaction --no-progress --no-scripts --no-plugins
 
       - name: Audit locked dependencies
-        working-directory: oauth-provider
         run: composer audit --locked
 
       - name: Check code style
-        working-directory: oauth-provider
         run: composer lint
 
       - name: Run tests
-        working-directory: oauth-provider
         run: composer test
 
       - name: Check PHP syntax
-        run: find oauth-provider/src oauth-provider/tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: find src tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
