@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `plugin.json` now declares the Hub page as `url` and the Hub-served `update_url` so panels can one-click update; released as `v0.2.2` (manifest only, no code changes).
 - Repository restructured for Pelican Hub publishing: the plugin now lives at the repository root (`plugin.json`, `src/`, `config/`, `database/`, `resources/`) because the Hub builds the download package from the repository archive and requires the manifest at the root. Development-only files (`docs/`, `tests/`, CI config, changelog, agent instructions, composer files) are excluded from the package via `.gitattributes` `export-ignore`. No runtime code changed; released as `v0.2.1`.
 
 ### Planned
