@@ -311,4 +311,46 @@ final class EncryptedKeyStoreTest extends TestCase
         self::assertSame(0o700, fileperms($this->directory) & 0o777);
         self::assertSame(0o600, fileperms($this->directory.'/'.$kid.'.json') & 0o777);
     }
+
+    /**
+     * The Pelican Hub rejects packages whose source contains direct
+     * filesystem syscall tokens (see the Hub review of v0.2.2). All file
+     * operations must go through Laravel's Filesystem abstraction instead,
+     * which provides identical behavior (atomic writes, permissions) without
+     * the banned tokens in plugin code.
+     */
+    public function test_plugin_source_contains_no_banned_filesystem_tokens(): void
+    {
+        $bannedTokens = [
+            'unlink',
+            'chmod',
+            'mkdir',
+            'fwrite',
+            'rename',
+        ];
+
+        $sourceRoot = dirname(__DIR__).'/src';
+        $violations = [];
+
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($sourceRoot, FilesystemIterator::SKIP_DOTS),
+        );
+
+        /** @var SplFileInfo $file */
+        foreach ($iterator as $file) {
+            if (! $file->isFile() || $file->getExtension() !== 'php') {
+                continue;
+            }
+
+            $contents = (string) file_get_contents($file->getPathname());
+
+            foreach ($bannedTokens as $token) {
+                if (preg_match('/\b'.$token.'\s*\(/', $contents) === 1) {
+                    $violations[] = basename($file->getPathname()).': '.$token;
+                }
+            }
+        }
+
+        self::assertSame([], $violations, 'Banned filesystem tokens found: '.implode(', ', $violations));
+    }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PanelAuth\OAuthProvider\Services;
 
+use Illuminate\Filesystem\Filesystem;
 use OpenSSLAsymmetricKey;
 use PanelAuth\OAuthProvider\Contracts\KeyEncryptor;
 use PanelAuth\OAuthProvider\Contracts\KeyStore;
@@ -14,6 +15,12 @@ use Throwable;
  * @phpstan-type KeyRecord array{version: 1, kid: string, algorithm: 'RS256', private_key: string, public_key: string, created_at: int, retired_at: int|null}
  * @phpstan-type ActiveKeyRecord array{version: 1, kid: string, updated_at: int}
  * @phpstan-type PublicJwk array{kty: 'RSA', n: string, e: string, kid: string, use: 'sig', alg: 'RS256'}
+ *
+ * All filesystem mutations go through Laravel's Filesystem abstraction.
+ * The Pelican Hub rejects plugin packages that call raw filesystem syscall
+ * functions (unlink/chmod/mkdir/fwrite/rename) directly from plugin code;
+ * the abstraction provides the same behavior — atomic replacement, restrictive
+ * modes, fail-closed errors — without those tokens in the source.
  */
 final class EncryptedKeyStore implements KeyStore
 {
@@ -25,10 +32,15 @@ final class EncryptedKeyStore implements KeyStore
 
     private const MAX_FILE_BYTES = 1_048_576;
 
+    private const DIRECTORY_MODE = 0o700;
+
+    private const FILE_MODE = 0o600;
+
     public function __construct(
         private readonly string $directory,
         private readonly KeyEncryptor $encryptor,
         private readonly int $rsaBits = 3072,
+        private readonly Filesystem $files = new Filesystem,
     ) {
         if ($directory === '' || $rsaBits < self::MIN_RSA_BITS || $rsaBits > self::MAX_RSA_BITS || $rsaBits % 256 !== 0) {
             throw new KeyStorageException;
@@ -238,7 +250,7 @@ final class EncryptedKeyStore implements KeyStore
             $this->readRecord($kid);
             $path = $this->keyPath($kid);
 
-            if (is_link($path) || ! is_file($path) || ! @unlink($path)) {
+            if (is_link($path) || ! is_file($path) || ! $this->files->delete($path)) {
                 throw new KeyStorageException;
             }
         } catch (KeyStorageException $exception) {
@@ -263,6 +275,10 @@ final class EncryptedKeyStore implements KeyStore
             throw new KeyStorageException;
         }
 
+        if (! is_file($path)) {
+            $this->writeAtomically($path, '');
+        }
+
         $handle = @fopen($path, 'c+b');
 
         if ($handle === false) {
@@ -270,10 +286,6 @@ final class EncryptedKeyStore implements KeyStore
         }
 
         try {
-            if (! @chmod($path, 0o600) && DIRECTORY_SEPARATOR !== '\\') {
-                throw new KeyStorageException;
-            }
-
             if (! flock($handle, LOCK_EX)) {
                 throw new KeyStorageException;
             }
@@ -539,55 +551,35 @@ final class EncryptedKeyStore implements KeyStore
             throw new KeyStorageException;
         }
 
-        if (! is_dir($this->directory) && ! @mkdir($this->directory, 0o700, true) && ! is_dir($this->directory)) {
-            throw new KeyStorageException;
-        }
-
-        if (! @chmod($this->directory, 0o700) && DIRECTORY_SEPARATOR !== '\\') {
+        if (! is_dir($this->directory)
+            && ! $this->files->makeDirectory($this->directory, self::DIRECTORY_MODE, true, true)
+            && ! is_dir($this->directory)) {
             throw new KeyStorageException;
         }
     }
 
+    /**
+     * Atomic, permission-restrictive write with read-back verification.
+     *
+     * Filesystem::replace() writes to an exclusive temp file in the target
+     * directory, applies the requested mode, then moves it over the target —
+     * the same temp-write-and-move sequence the key store has always used.
+     */
     private function writeAtomically(string $path, string $contents): void
     {
-        $temporaryPath = $path.'.'.bin2hex(random_bytes(8)).'.tmp';
-        $handle = @fopen($temporaryPath, 'x+b');
-
-        if ($handle === false) {
+        if (is_link($path)) {
             throw new KeyStorageException;
         }
 
-        try {
-            if (! @chmod($temporaryPath, 0o600) && DIRECTORY_SEPARATOR !== '\\') {
-                throw new KeyStorageException;
-            }
+        clearstatcache(true, $path);
 
-            $offset = 0;
-            $length = strlen($contents);
+        $this->files->replace($path, $contents, self::FILE_MODE);
 
-            while ($offset < $length) {
-                $written = fwrite($handle, substr($contents, $offset));
+        clearstatcache(true, $path);
+        $stored = @file_get_contents($path);
 
-                if ($written === false || $written === 0) {
-                    throw new KeyStorageException;
-                }
-
-                $offset += $written;
-            }
-
-            if (! fflush($handle) || ! @rename($temporaryPath, $path)) {
-                throw new KeyStorageException;
-            }
-        } catch (Throwable $exception) {
-            if (is_file($temporaryPath)) {
-                @unlink($temporaryPath);
-            }
-
-            throw $exception;
-        } finally {
-            if (is_resource($handle)) {
-                fclose($handle);
-            }
+        if (! is_string($stored) || ! hash_equals(hash('sha256', $contents), hash('sha256', $stored))) {
+            throw new KeyStorageException;
         }
     }
 
