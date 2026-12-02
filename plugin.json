@@ -2,7 +2,7 @@
     "id": "oauth-provider",
     "name": "OAuth Provider",
     "author": "Abdulrahman Othman",
-    "version": "0.2.2",
+    "version": "0.2.3",
     "description": "OAuth 2.0 authorization server and OpenID Connect provider for Pelican Panel.",
     "category": "plugin",
     "url": "https://hub.pelican.dev/plugins/oauth-provider",

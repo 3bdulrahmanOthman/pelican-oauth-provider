@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Signing-key file operations now go through Laravel's `Filesystem` abstraction (`makeDirectory`, `replace`, `delete`) instead of raw syscall functions, satisfying the Hub package scan that rejects `unlink`/`chmod`/`mkdir`/`fwrite`/`rename` in plugin source. Atomicity, restrictive modes, symlink fail-closed checks, and exception mapping are unchanged; each key write is additionally verified with a sha256 read-back. A regression test fails if any banned token reappears in `src/`; released as `v0.2.3` (no behavioral or security changes).
 - `plugin.json` now declares the Hub page as `url` and the Hub-served `update_url` so panels can one-click update; released as `v0.2.2` (manifest only, no code changes).
 - Repository restructured for Pelican Hub publishing: the plugin now lives at the repository root (`plugin.json`, `src/`, `config/`, `database/`, `resources/`) because the Hub builds the download package from the repository archive and requires the manifest at the root. Development-only files (`docs/`, `tests/`, CI config, changelog, agent instructions, composer files) are excluded from the package via `.gitattributes` `export-ignore`. No runtime code changed; released as `v0.2.1`.
 
