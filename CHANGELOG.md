@@ -40,8 +40,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Token issuance and the revocation endpoint now read the client row under a transaction-held row lock, so a concurrent admin secret rotation cannot commit between client validation and token issuance; row-lock ordering is uniform (client → family → child token) to avoid deadlock with the rotation and replay paths.
 - Maintenance commands print only key IDs, timestamps, and deletion counts; credential and key pruning never delete the active signing key, never delete unexpired credentials, and retain revoked-but-unexpired refresh tokens for replay detection.
 
+### Changed
+
+- Repository restructured for Pelican Hub publishing: the plugin now lives at the repository root (`plugin.json`, `src/`, `config/`, `database/`, `resources/`) because the Hub builds the download package from the repository archive and requires the manifest at the root. Development-only files (`docs/`, `tests/`, CI config, changelog, agent instructions, composer files) are excluded from the package via `.gitattributes` `export-ignore`. No runtime code changed; released as `v0.2.1`.
+
 ### Planned
 
-- Tag the first semantic release after maintainer approval.
-- Publish the Pelican Hub package and `update.json` if requested.
+- Publish the Pelican Hub package (maintainer action).
 - Optional: broaden OIDC discovery metadata to include additional recommended fields.
