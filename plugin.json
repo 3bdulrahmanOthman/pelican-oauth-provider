@@ -5,7 +5,8 @@
     "version": "0.2.1",
     "description": "OAuth 2.0 authorization server and OpenID Connect provider for Pelican Panel.",
     "category": "plugin",
-    "url": "https://github.com/3bdulrahmanOthman/pelican-oauth-provider",
+    "url": "https://hub.pelican.dev/plugins/oauth-provider",
+    "update_url": "https://hub.pelican.dev/plugins/oauth-provider/update.json",
     "namespace": "PanelAuth\\OAuthProvider",
     "class": "OAuthProviderPlugin",
     "panels": [
