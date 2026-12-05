@@ -33,6 +33,7 @@ use PanelAuth\OAuthProvider\Services\OAuthContext;
 use PanelAuth\OAuthProvider\Services\OAuthTokenExchange;
 use PanelAuth\OAuthProvider\Tests\Support\DatabaseTestCase;
 use PanelAuth\OAuthProvider\Tests\Support\FakePelicanRole;
+use PanelAuth\OAuthProvider\Tests\Support\TestApplication;
 
 final class OAuthProviderServiceProviderTest extends DatabaseTestCase
 {
@@ -177,7 +178,10 @@ final class OAuthProviderServiceProviderTest extends DatabaseTestCase
         }
 
         $config['oauth-provider'] = $oauthConfig;
+        $config['cache'] = ['default' => 'array', 'stores' => ['array' => ['driver' => 'array', 'serialize' => false]]];
+        $container->instance('cache', new \Illuminate\Cache\CacheManager($container));
         Container::setInstance($container);
+        \Illuminate\Support\Facades\Facade::setFacadeApplication($container);
 
         (new OAuthProviderServiceProvider($container))->register();
 

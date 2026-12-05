@@ -7,6 +7,7 @@ namespace PanelAuth\OAuthProvider\Tests\Repositories;
 use App\Models\User;
 use DateTimeImmutable;
 use FilesystemIterator;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Schema;
 use League\OAuth2\Server\Entities\AccessTokenEntityInterface;
 use League\OAuth2\Server\Exception\UniqueTokenIdentifierConstraintViolationException;
@@ -21,6 +22,7 @@ use PanelAuth\OAuthProvider\Services\OAuthContext;
 use PanelAuth\OAuthProvider\Services\TokenFamilyService;
 use PanelAuth\OAuthProvider\Tests\Support\AuthenticatedTestKeyEncryptor;
 use PanelAuth\OAuthProvider\Tests\Support\DatabaseTestCase;
+use PanelAuth\OAuthProvider\Tests\Support\TestApplication;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
@@ -40,7 +42,7 @@ final class AccessTokenRepositoryTest extends DatabaseTestCase
         $this->context = new OAuthContext;
         $this->keyDirectory = sys_get_temp_dir().'/pelican-oauth-provider-repository-'.bin2hex(random_bytes(8));
         $keyService = new JwtKeyService(
-            new EncryptedKeyStore($this->keyDirectory, new AuthenticatedTestKeyEncryptor, 2048),
+            new EncryptedKeyStore($this->keyDirectory, new AuthenticatedTestKeyEncryptor, 2048, 'oauth-provider:keys', 2, new Filesystem, TestApplication::arrayLocks()),
         );
         $this->repository = new AccessTokenRepository(
             $this->context,

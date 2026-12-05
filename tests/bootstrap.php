@@ -26,6 +26,8 @@ if ($autoloader === null) {
 
 require $autoloader;
 
+$GLOBALS['__oauthProviderComposer'] = $autoloader;
+
 spl_autoload_register(static function (string $class): void {
     $prefix = 'PanelAuth\\OAuthProvider\\';
 
