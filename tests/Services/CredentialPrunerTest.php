@@ -7,6 +7,7 @@ namespace PanelAuth\OAuthProvider\Tests\Services;
 use Carbon\Carbon;
 use DateTimeImmutable;
 use FilesystemIterator;
+use Illuminate\Filesystem\Filesystem;
 use InvalidArgumentException;
 use LogicException;
 use PanelAuth\OAuthProvider\Models\AccessToken;
@@ -17,6 +18,7 @@ use PanelAuth\OAuthProvider\Services\EncryptedKeyStore;
 use PanelAuth\OAuthProvider\Services\JwtKeyService;
 use PanelAuth\OAuthProvider\Tests\Support\AuthenticatedTestKeyEncryptor;
 use PanelAuth\OAuthProvider\Tests\Support\DatabaseTestCase;
+use PanelAuth\OAuthProvider\Tests\Support\TestApplication;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
@@ -34,7 +36,7 @@ final class CredentialPrunerTest extends DatabaseTestCase
         parent::setUp();
 
         $this->keyDirectory = sys_get_temp_dir().'/pelican-oauth-pruner-'.bin2hex(random_bytes(8));
-        $this->store = new EncryptedKeyStore($this->keyDirectory, new AuthenticatedTestKeyEncryptor, 2048);
+        $this->store = new EncryptedKeyStore($this->keyDirectory, new AuthenticatedTestKeyEncryptor, 2048, 'oauth-provider:keys', 2, new Filesystem, TestApplication::arrayLocks());
         $this->keys = new JwtKeyService($this->store, 3660);
     }
 

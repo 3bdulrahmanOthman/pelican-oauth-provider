@@ -6,8 +6,10 @@ namespace PanelAuth\OAuthProvider\Tests\Providers;
 
 use Carbon\Carbon;
 use Illuminate\Auth\Access\Gate;
+use Illuminate\Cache\CacheManager;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Auth\Access\Gate as GateContract;
+use Illuminate\Support\Facades\Facade;
 use InvalidArgumentException;
 use League\OAuth2\Server\Repositories\AccessTokenRepositoryInterface;
 use League\OAuth2\Server\Repositories\AuthCodeRepositoryInterface;
@@ -177,7 +179,10 @@ final class OAuthProviderServiceProviderTest extends DatabaseTestCase
         }
 
         $config['oauth-provider'] = $oauthConfig;
+        $config['cache'] = ['default' => 'array', 'stores' => ['array' => ['driver' => 'array', 'serialize' => false]]];
+        $container->instance('cache', new CacheManager($container));
         Container::setInstance($container);
+        Facade::setFacadeApplication($container);
 
         (new OAuthProviderServiceProvider($container))->register();
 

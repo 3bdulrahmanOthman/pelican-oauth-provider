@@ -158,12 +158,23 @@ final class OAuthProviderServiceProvider extends ServiceProvider
             $config = $app->make('config');
             $directory = data_get($config, 'oauth-provider.signing_keys.directory');
             $rsaBits = data_get($config, 'oauth-provider.signing_keys.rsa_bits', 3072);
+            $lockName = data_get($config, 'oauth-provider.signing_keys.lock', 'oauth-provider:signing-keys');
+            $lockWaitSeconds = data_get($config, 'oauth-provider.signing_keys.lock_wait_seconds', 10);
 
-            if (! is_string($directory) || ! is_int($rsaBits)) {
+            if (! is_string($directory)
+                || ! is_int($rsaBits)
+                || ! is_string($lockName)
+                || ! is_int($lockWaitSeconds)) {
                 throw new InvalidArgumentException('The OAuth provider signing key configuration is invalid.');
             }
 
-            return new EncryptedKeyStore($directory, $app->make(KeyEncryptor::class), $rsaBits);
+            return new EncryptedKeyStore(
+                $directory,
+                $app->make(KeyEncryptor::class),
+                $rsaBits,
+                $lockName,
+                $lockWaitSeconds,
+            );
         });
 
         $this->app->bind(CredentialPruner::class, function (Container $app): CredentialPruner {

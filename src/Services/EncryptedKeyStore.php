@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace PanelAuth\OAuthProvider\Services;
 
+use Illuminate\Container\Container;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Cache;
 use OpenSSLAsymmetricKey;
 use PanelAuth\OAuthProvider\Contracts\KeyEncryptor;
 use PanelAuth\OAuthProvider\Contracts\KeyStore;
@@ -16,11 +20,16 @@ use Throwable;
  * @phpstan-type ActiveKeyRecord array{version: 1, kid: string, updated_at: int}
  * @phpstan-type PublicJwk array{kty: 'RSA', n: string, e: string, kid: string, use: 'sig', alg: 'RS256'}
  *
- * All filesystem mutations go through Laravel's Filesystem abstraction.
- * The Pelican Hub rejects plugin packages that call raw filesystem syscall
- * functions (unlink/chmod/mkdir/fwrite/rename) directly from plugin code;
- * the abstraction provides the same behavior — atomic replacement, restrictive
- * modes, fail-closed errors — without those tokens in the source.
+ * All filesystem mutations go through Laravel's Filesystem abstraction, and
+ * mutual exclusion goes through Laravel's cache lock. The Pelican Hub rejects
+ * plugin packages that call raw filesystem or process functions directly from
+ * plugin code; the abstractions provide the same behavior — atomic
+ * replacement, restrictive modes, fail-closed errors, bounded cross-process
+ * exclusion — without those tokens in the source.
+ *
+ * The lock backend must be an Illuminate cache lock provider (redis, memcached,
+ * database, dynamodb, or file). A cache store without lock support is rejected:
+ * there is no unlocked fallback.
  */
 final class EncryptedKeyStore implements KeyStore
 {
@@ -32,6 +41,16 @@ final class EncryptedKeyStore implements KeyStore
 
     private const MAX_FILE_BYTES = 1_048_576;
 
+    public const MIN_LOCK_WAIT_SECONDS = 1;
+
+    public const MAX_LOCK_WAIT_SECONDS = 60;
+
+    private const LOCK_POLL_MICROSECONDS = 100_000;
+
+    private const LOCK_GRACE_SECONDS = 30;
+
+    private const MAX_LOCK_NAME_LENGTH = 128;
+
     private const DIRECTORY_MODE = 0o700;
 
     private const FILE_MODE = 0o600;
@@ -40,11 +59,25 @@ final class EncryptedKeyStore implements KeyStore
         private readonly string $directory,
         private readonly KeyEncryptor $encryptor,
         private readonly int $rsaBits = 3072,
+        private readonly string $lockName = 'oauth-provider:signing-keys',
+        private readonly int $lockWaitSeconds = 10,
         private readonly Filesystem $files = new Filesystem,
+        private readonly ?LockProvider $locks = null,
     ) {
-        if ($directory === '' || $rsaBits < self::MIN_RSA_BITS || $rsaBits > self::MAX_RSA_BITS || $rsaBits % 256 !== 0) {
+        if ($directory === ''
+            || $rsaBits < self::MIN_RSA_BITS
+            || $rsaBits > self::MAX_RSA_BITS
+            || $rsaBits % 256 !== 0
+            || preg_match('/\A[A-Za-z0-9:._-]{1,'.self::MAX_LOCK_NAME_LENGTH.'}\z/D', $lockName) !== 1
+            || $lockWaitSeconds < self::MIN_LOCK_WAIT_SECONDS
+            || $lockWaitSeconds > self::MAX_LOCK_WAIT_SECONDS) {
             throw new KeyStorageException;
         }
+    }
+
+    public function lockName(): string
+    {
+        return $this->lockName;
     }
 
     public function create(): string
@@ -269,35 +302,62 @@ final class EncryptedKeyStore implements KeyStore
     public function withExclusiveLock(callable $operation): mixed
     {
         $this->ensureDirectory();
-        $path = $this->directory.'/.lock';
-
-        if (is_link($path)) {
-            throw new KeyStorageException;
-        }
-
-        if (! is_file($path)) {
-            $this->writeAtomically($path, '');
-        }
-
-        $handle = @fopen($path, 'c+b');
-
-        if ($handle === false) {
-            throw new KeyStorageException;
-        }
+        $lock = $this->acquireLock();
 
         try {
-            if (! flock($handle, LOCK_EX)) {
-                throw new KeyStorageException;
+            return $operation();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Acquires the cross-process key-store lock or fails closed.
+     *
+     * Contention is polled for at most the configured wait; lock expiry is
+     * longer than the wait so a live holder is never overtaken, and a lock left
+     * behind by a crashed process expires on its own.
+     */
+    private function acquireLock(): Lock
+    {
+        try {
+            if ($this->locks !== null) {
+                $lock = $this->locks->lock($this->lockName, $this->lockExpirationSeconds());
+            } else {
+                if (! Container::getInstance()->bound('cache')) {
+                    throw new KeyStorageException;
+                }
+
+                $store = Cache::store()->getStore();
+
+                if (! $store instanceof LockProvider) {
+                    throw new KeyStorageException;
+                }
+
+                $lock = $store->lock($this->lockName, $this->lockExpirationSeconds());
             }
 
-            try {
-                return $operation();
-            } finally {
-                flock($handle, LOCK_UN);
-            }
-        } finally {
-            fclose($handle);
+            $deadline = microtime(true) + $this->lockWaitSeconds;
+
+            do {
+                if ($lock->get()) {
+                    return $lock;
+                }
+
+                usleep(self::LOCK_POLL_MICROSECONDS);
+            } while (microtime(true) < $deadline);
+
+            throw new KeyStorageException;
+        } catch (KeyStorageException $exception) {
+            throw $exception;
+        } catch (Throwable) {
+            throw new KeyStorageException;
         }
+    }
+
+    private function lockExpirationSeconds(): int
+    {
+        return $this->lockWaitSeconds + self::LOCK_GRACE_SECONDS;
     }
 
     public function reencrypt(): int

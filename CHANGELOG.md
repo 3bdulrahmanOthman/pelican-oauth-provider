@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+
+- Signing-key mutual exclusion no longer uses `fopen`/`flock` lock files. `EncryptedKeyStore` now serializes bootstrap, rotation, pruning, JWKS export, and application-key re-encryption through Laravel's cache lock (`Cache::lock`), which spans PHP processes and hosts sharing the cache store (Redis, Memcached, database, DynamoDB, or file). The entire read-decide-write critical section runs under the lock; a store without lock support is rejected with no unlocked fallback. Contention is polled for `OAUTH_PROVIDER_KEY_LOCK_WAIT_SECONDS` (default 10, range 1–60) and the lock expires 30 seconds after that wait, so a crashed holder recovers but a live holder is never overtaken. Lock name is configurable via `OAUTH_PROVIDER_KEY_LOCK`. Encryption at rest, atomic replacement, integrity checks, and rotation behavior are unchanged.
+- OIDC `nonce` handling verified as spec-correct and unchanged: authorization requests without a `nonce` are accepted, a supplied `nonce` is persisted and echoed byte-for-byte in the ID token, and it is never fabricated or substituted.
+
+### Fixed
+
+- README and security documentation now describe the implemented behavior instead of planned work: the mandatory-`nonce` claim was removed (`nonce` is optional and echoed exactly), "Planned endpoints" lists the real registered routes, and the obsolete "not yet a production-supported download" status text was replaced.
+
+### Documentation
+
+- `docs/ARCHITECTURE.md` and `docs/TESTING.md` describe the cache-lock requirement for the key store (the configured cache store must support locks).
+
 ### Added
 
 - Public open-source repository structure and contribution policies.

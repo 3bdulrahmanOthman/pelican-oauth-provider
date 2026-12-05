@@ -10,6 +10,7 @@ use DateTimeImmutable;
 use Defuse\Crypto\Crypto;
 use Defuse\Crypto\Key;
 use FilesystemIterator;
+use Illuminate\Filesystem\Filesystem;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Signer\Key\InMemory;
 use Lcobucci\JWT\Signer\Rsa\Sha256;
@@ -85,7 +86,15 @@ abstract class LeagueServerTestCase extends DatabaseTestCase
         $this->authCodeRepository = new AuthCodeRepository($this->context);
         $this->keyDirectory = sys_get_temp_dir().'/pelican-oauth-provider-server-'.bin2hex(random_bytes(8));
         $this->keyService = new JwtKeyService(
-            new EncryptedKeyStore($this->keyDirectory, new AuthenticatedTestKeyEncryptor, 2048),
+            new EncryptedKeyStore(
+                $this->keyDirectory,
+                new AuthenticatedTestKeyEncryptor,
+                2048,
+                'oauth-provider:keys',
+                2,
+                new Filesystem,
+                TestApplication::arrayLocks(),
+            ),
         );
         $jwtService = new JwtTokenService('https://panel.example', $this->keyService);
         $this->accessTokenRepository = new AccessTokenRepository(

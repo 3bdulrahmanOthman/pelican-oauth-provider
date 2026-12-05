@@ -3,75 +3,85 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![PHP](https://img.shields.io/badge/PHP-8.4%2B-777BB4.svg)](https://www.php.net/)
 [![Pelican Panel](https://img.shields.io/badge/Pelican-1.0.0--rc.4%2B-5B47E0.svg)](https://github.com/pelican/panel)
-[![Status](https://img.shields.io/badge/status-in%20development-orange.svg)](#project-status)
+[![Status](https://img.shields.io/badge/status-beta-orange.svg)](#project-status)
 
-A security-focused, open-source Pelican Panel plugin that turns a Pelican installation into an OAuth 2.0 authorization server and OpenID Connect identity provider.
-
-The goal is to let another application authenticate and provision users through Pelican without giving that application unrestricted access to the Pelican API.
+A security-focused, open-source Pelican Panel plugin that turns a Pelican installation into an OAuth 2.0 authorization server and OpenID Connect (OIDC) identity provider, so another application can sign users in through Pelican without being given unrestricted access to the Pelican API.
 
 <div align="center">
   <img src="docs/assets/oauth-provider-hero.png" alt="Pelican OAuth Provider concept illustration" width="100%">
-  <p><em>Concept illustration; not a screenshot of the implemented plugin.</em></p>
+  <p><em>Concept illustration; not a screenshot of the plugin.</em></p>
 </div>
 
-> **Project status:** All implementation phases are complete and have passed unit, static-analysis, live-Pelican (PostgreSQL, MySQL, MariaDB), independent OAuth/OIDC client, real-browser (25/25), and full install/update/disable/uninstall lifecycle verification. The plugin is functionally ready, but no tagged release has been published yet, so this repository is not yet a production-supported download. See `docs/IMPLEMENTATION_PLAN.md` for per-phase status and `docs/TESTING.md` for the verification record.
+## Project status
 
-## Why this project exists
+The latest tagged release is pre-1.0 and labelled **BETA**. All implementation phases have passed unit, static-analysis, live-Pelican (PostgreSQL, MySQL, MariaDB), independent OAuth/OIDC client, real-browser, and full install/update/disable/uninstall lifecycle verification. It does not yet have a production track record, so pin a known version and test your client integration before relying on it. Per-phase status is in [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) and the verification record is in [`docs/TESTING.md`](docs/TESTING.md). Installation is in [`INSTALL.md`](INSTALL.md).
 
-Pelican supports signing in through external identity providers, but it does not currently provide a maintained plugin that lets Pelican act as the identity provider for other applications.
+## What it does
 
-This project will provide:
+Administrators register OAuth clients in the panel and choose exact redirect URIs. A registered application then sends the user's browser to Pelican to approve access; Pelican enforces login and MFA, shows a consent screen, and hands the client an authorization code. The client exchanges that code at the token endpoint for a rotating refresh token, a signed JWT access token, and — when the `openid` scope is requested — an ID token. The client can then call the UserInfo endpoint to read the claims its scopes allow.
 
-- OAuth 2.0 authorization-code flow with refresh-token rotation.
-- OpenID Connect discovery, JWKS, and UserInfo endpoints.
-- Mandatory PKCE using `S256` for every client.
-- Administrator-managed OAuth clients and exact redirect URI registration.
-- Short-lived, single-use authorization codes.
-- Signed RS256 ID tokens and JWT access tokens.
-- Encrypted signing keys with rotation and `kid` support.
-- Refresh-token reuse detection and token-family revocation.
-- Explicit user consent and Pelican MFA enforcement.
-- A Filament 5 administration resource and plugin-owned permissions.
+## OAuth 2.0 and OIDC features
 
-## Planned endpoints
+- **Grants:** `authorization_code` and `refresh_token` only. Implicit, password, client-credentials, and device grants are deliberately not offered.
+- **PKCE:** `S256` is required for every client, public and confidential.
+- **Scopes:** `openid`, `profile`, `email`. `email_verified` is never asserted for a Pelican address.
+- **Tokens:** RS256 JWT access tokens (1 hour) and RS256 ID tokens (5 minutes, authorization-code responses only). Refresh responses do not issue a new ID token.
+- **Refresh rotation:** refresh tokens last 30 calendar days, rotate on each use, and reuse of a rotated token revokes its whole token family.
+- **Authorization codes:** single-use, 60-second lifetime.
+- **`sub`:** the immutable Pelican `User::$uuid`.
+- **`nonce`:** optional. If a client supplies one it is stored and echoed byte-for-byte in the ID token; it is never fabricated.
+- **OIDC discovery and JWKS:** `/.well-known/openid-configuration` and public-only JWKS export.
+
+## Endpoints
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/oauth/authorize` | Start authorization |
+| `GET`, `POST` | `/oauth/authorize` | Start authorization |
+| `POST` | `/oauth/reauthenticate` | Confirm reauthentication (`prompt=login`, `max_age`) |
 | `POST` | `/oauth/consent` | Confirm or deny user consent |
 | `POST` | `/oauth/token` | Exchange codes or refresh tokens |
 | `POST` | `/oauth/revoke` | Revoke tokens |
-| `GET` | `/oauth/userinfo` | Return claims allowed by token scopes |
+| `GET`, `POST` | `/oauth/userinfo` | Return claims allowed by the token scopes |
 | `GET` | `/.well-known/openid-configuration` | OIDC discovery |
 | `GET` | `/oauth/jwks` | Public signing keys |
 
-## Security defaults
+Public OAuth routes are registered on their own middleware stack (security headers, provider-enabled guard, throttling, and `web`/`auth:web`/CSRF/Pelican MFA where appropriate) rather than inside Pelican's `auth:sanctum` API group.
 
-- Authorization-code and refresh-token grants only.
-- PKCE `S256` required for public and confidential clients.
-- `state` required for authorization requests.
-- `nonce` required when the `openid` scope is requested.
-- Redirect URIs compared exactly; fragments, userinfo, and unsafe schemes rejected.
-- HTTPS required except explicitly registered loopback development URIs; loopback HTTP additionally requires `OAUTH_PROVIDER_ALLOW_LOOPBACK_HTTP=true`.
-- Redirect URI matching includes the exact port.
-- Refresh tokens expire after 30 calendar days, rotate on use, and share a durable family lock with replay revocation.
-- Client secrets stored as hashes and displayed only once.
-- Authorization-code and refresh-token identifiers stored as hashes.
-- Private signing keys encrypted at rest and never served by JWKS.
-- Token responses use `Cache-Control: no-store`.
-- Authorization endpoints are rate-limited and protected by Pelican's web session, CSRF, and MFA middleware.
-- No automatic account linking or account creation based only on an OAuth email claim.
+## Client management
 
-## Technology
+OAuth clients are managed only by administrators through a Filament resource (`admin/oauth-clients`). Each client has an immutable, one-time-displayed secret stored only as a hash, exact redirect URIs, allowed scopes, and a revoked state. Secrets can be rotated transactionally, which revokes the client's existing codes and tokens. There is no dynamic client registration, and accounts are never created or linked automatically from an OAuth email claim.
 
-- Pelican Panel `^1.0.0-rc.4`
-- Plugin API version `1`
-- Laravel `13`
-- Filament `5`
-- PHP `8.4+` for Pelican runtime
-- [`league/oauth2-server`](https://github.com/thephpleague/oauth2-server) `^9.5`
-- [`lcobucci/jwt`](https://github.com/lcobucci/jwt) `^5.6`
-- PHPUnit for security-focused tests
+## PKCE and token security
+
+- PKCE `S256` proof, `state`, and an explicit consent decision are required for every authorization.
+- Redirect URIs are compared exactly — scheme, host, port, path — with query strings honored; fragments, userinfo, and unsafe schemes are rejected.
+- HTTPS is required except explicitly registered loopback development URIs, and loopback HTTP additionally needs `OAUTH_PROVIDER_ALLOW_LOOPBACK_HTTP=true`.
+- Client secrets, authorization-code IDs, refresh-token IDs, and token `jti` values are stored hashed; secrets and PKCE proofs are compared in constant time.
+- Token, revocation, UserInfo, and authorization responses send `Cache-Control: no-store`; errors are generic protocol errors with no stack traces or internals.
+
+## Signing-key encryption and rotation
+
+- RSA signing keys are generated on first use (3072-bit default) and private keys are encrypted at rest with Laravel `Crypt`.
+- Key records and the active pointer are written atomically, and JWKS serves only public parameters.
+- Keys rotate with `kid` support; retired keys stay in JWKS for the retention window (default 7200 seconds) before pruning.
+- All key changes (bootstrap, rotation, pruning, JWKS export, application-key re-encryption) run under a Laravel cache lock (`Cache::lock`), so exclusion spans PHP processes and hosts sharing the cache store. The store must support locks (`redis`, `memcached`, `database`, `dynamodb`, or `file`); without lock support the plugin fails closed. See [`INSTALL.md`](INSTALL.md) for the lock settings.
+- `APP_PREVIOUS_KEYS` provides decryption continuity during a Laravel application-key rotation; see [`SECURITY.md`](SECURITY.md) for the operator procedure.
+
+## Commands and schedule
+
+| Command | Purpose |
+| --- | --- |
+| `php artisan oauth-provider:keys` | Show, generate, or rotate signing keys (prints IDs only, never key material). |
+| `php artisan oauth-provider:prune` | Delete expired credentials and retired keys past retention (scheduled daily). |
+| `php artisan oauth-provider:invalidate-grants` | Revoke outstanding codes and tokens while the provider is disabled. |
+| `php artisan oauth-provider:reencrypt-signing-keys` | Re-encrypt private keys under the current `APP_KEY` while the provider is disabled. |
+
+## Pelican compatibility
+
+- Pelican Panel `^1.0.0-rc.4`, plugin API version `1` (admin panel only).
+- Laravel `13`, Filament `5`, PHP `8.4+` on the panel host.
+- Supports PostgreSQL 16, MySQL 8.4, and MariaDB 11.4 databases.
+- Uses [`league/oauth2-server`](https://github.com/thephpleague/oauth2-server) `^9.5`, [`lcobucci/jwt`](https://github.com/lcobucci/jwt) `^5.6`, and `nyholm/psr7` `^1.8`.
 
 ## Repository layout
 
@@ -97,11 +107,7 @@ This project will provide:
 └── LICENSE
 ```
 
-The plugin files live at the repository root because the Pelican Hub builds
-its downloadable package from the repository archive and requires
-`plugin.json` at the root. Development-only files (docs, tests, CI, this
-README) are excluded from the package by `.gitattributes` `export-ignore`
-rules, and the Hub names the zip root folder after the plugin id.
+The plugin files live at the repository root because the Pelican Hub builds its downloadable package from the repository archive and requires `plugin.json` at the root. Development-only files (docs, tests, CI, this README) are excluded from the package by `.gitattributes` `export-ignore` rules, and the Hub names the zip root folder after the plugin id.
 
 ## Local development
 
@@ -111,12 +117,13 @@ A local PHP 8.2 installation can run syntax checks and isolated unit tests, but 
 cd .  # repository root is the plugin folder
 composer install --no-interaction --no-scripts --no-plugins
 composer test
+composer analyse
+composer lint
 ```
-
-The first implementation cycle is documented in [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
 
 ## Documentation
 
+- [Installation and upgrade](INSTALL.md)
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Threat model](docs/THREAT_MODEL.md)

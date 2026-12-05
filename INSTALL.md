@@ -2,7 +2,7 @@
 
 This guide covers installing the Pelican OAuth Provider plugin into a Pelican Panel installation, configuring it, registering OAuth clients, and upgrading safely between versions.
 
-> **Status:** The plugin is functionally complete and has passed unit, static-analysis, live-Pelican database, independent OAuth/OIDC client, and real-browser verification, but **no tagged release has been published yet**. Treat this as pre-release guidance until a version is tagged. Do not describe an untagged build as production-ready.
+> **Status:** The latest tagged release is pre-1.0 and labelled **BETA**. It has passed unit, static-analysis, live-Pelican database, independent OAuth/OIDC client, and real-browser verification, but it does not yet have a production track record. Pin a known version and test your client integration before relying on it.
 
 ## Requirements
 
@@ -10,6 +10,7 @@ This guide covers installing the Pelican OAuth Provider plugin into a Pelican Pa
 - PHP `8.4+` on the panel host.
 - A supported database: PostgreSQL 16, MySQL 8.4, or MariaDB 11.4.
 - A running Laravel scheduler (`php artisan schedule:run` every minute via cron) so credential pruning runs.
+- A default cache store that supports Laravel cache locks: `redis`, `memcached`, `database`, `dynamodb`, or `file`. The key store serializes signing-key changes through `Cache::lock`; if the configured store has no lock support the key commands and endpoints fail closed rather than run unlocked. `array` is only suitable for tests.
 
 ## Install
 
@@ -45,6 +46,8 @@ Set these in the panel `.env`. The provider stays disabled until you opt in.
 | `OAUTH_PROVIDER_PRUNE_GRACE_SECONDS` | `86400` | Extra time past expiry before credentials are pruned. Do not shorten below the replay-detection window you need. |
 | `OAUTH_PROVIDER_METADATA_CACHE_SECONDS` | `300` | Discovery/JWKS public cache lifetime. |
 | `OAUTH_PROVIDER_CONSENT_LIFETIME_SECONDS` | `600` | Consent prompt lifetime. |
+| `OAUTH_PROVIDER_KEY_LOCK` | `oauth-provider:signing-keys` | Cache-lock name used to serialize signing-key mutations. Charset `A–Z a–z 0–9 : . _ -`, max 128. |
+| `OAUTH_PROVIDER_KEY_LOCK_WAIT_SECONDS` | `10` | Bounded wait for a contended key lock before failing closed. Range `1`–`60`. |
 
 After changing `.env`, clear caches and restart long-lived processes:
 
