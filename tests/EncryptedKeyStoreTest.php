@@ -24,10 +24,17 @@ final class EncryptedKeyStoreTest extends TestCase
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/pelican-oauth-provider-'.bin2hex(random_bytes(8));
-        $this->store = new EncryptedKeyStore(
-            $this->directory,
+        $this->store = $this->makeStore($this->directory);
+    }
+
+    private function makeStore(string $directory, int $rsaBits = 2048, int $lockWaitSeconds = 2): EncryptedKeyStore
+    {
+        return new EncryptedKeyStore(
+            $directory,
             new AuthenticatedTestKeyEncryptor,
-            2048,
+            $rsaBits,
+            'oauth-provider:test-lock',
+            $lockWaitSeconds,
         );
     }
 
@@ -313,20 +320,28 @@ final class EncryptedKeyStoreTest extends TestCase
     }
 
     /**
-     * The Pelican Hub rejects packages whose source contains direct
-     * filesystem syscall tokens (see the Hub review of v0.2.2). All file
-     * operations must go through Laravel's Filesystem abstraction instead,
-     * which provides identical behavior (atomic writes, permissions) without
-     * the banned tokens in plugin code.
+     * The Pelican Hub rejects plugin packages that call raw process and file
+     * operations directly from plugin source. All filesystem mutations go
+     * through Laravel's Filesystem abstraction and mutual exclusion goes
+     * through Laravel's cache lock, so neither token set may reappear.
      */
-    public function test_plugin_source_contains_no_banned_filesystem_tokens(): void
+    public function test_plugin_source_contains_no_prohibited_operations(): void
     {
-        $bannedTokens = [
+        $prohibited = [
             'unlink',
             'chmod',
             'mkdir',
             'fwrite',
             'rename',
+            'fopen',
+            'fclose',
+            'flock',
+            'proc_open',
+            'shell_exec',
+            'exec',
+            'passthru',
+            'system',
+            'pcntl_fork',
         ];
 
         $sourceRoot = dirname(__DIR__).'/src';
@@ -344,13 +359,13 @@ final class EncryptedKeyStoreTest extends TestCase
 
             $contents = (string) file_get_contents($file->getPathname());
 
-            foreach ($bannedTokens as $token) {
+            foreach ($prohibited as $token) {
                 if (preg_match('/\b'.$token.'\s*\(/', $contents) === 1) {
                     $violations[] = basename($file->getPathname()).': '.$token;
                 }
             }
         }
 
-        self::assertSame([], $violations, 'Banned filesystem tokens found: '.implode(', ', $violations));
+        self::assertSame([], $violations, 'Prohibited operations found: '.implode(', ', $violations));
     }
 }

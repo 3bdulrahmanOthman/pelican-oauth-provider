@@ -7,6 +7,7 @@ namespace PanelAuth\OAuthProvider\Tests\Services;
 use App\Models\User;
 use DateTimeImmutable;
 use FilesystemIterator;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Schema;
 use Lcobucci\JWT\Encoding\ChainedFormatter;
 use Lcobucci\JWT\Encoding\JoseEncoder;
@@ -27,6 +28,7 @@ use PanelAuth\OAuthProvider\Services\JwtTokenService;
 use PanelAuth\OAuthProvider\Services\ValidatedAccessToken;
 use PanelAuth\OAuthProvider\Tests\Support\AuthenticatedTestKeyEncryptor;
 use PanelAuth\OAuthProvider\Tests\Support\DatabaseTestCase;
+use PanelAuth\OAuthProvider\Tests\Support\TestApplication;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Clock\ClockInterface;
 use Ramsey\Uuid\Uuid;
@@ -53,7 +55,7 @@ final class JwtTokenServiceTest extends DatabaseTestCase
         $this->now = new DateTimeImmutable('2026-11-29 12:00:00 UTC');
         $this->directory = sys_get_temp_dir().'/pelican-oauth-provider-jwt-'.bin2hex(random_bytes(8));
         $this->keyService = new JwtKeyService(
-            new EncryptedKeyStore($this->directory, new AuthenticatedTestKeyEncryptor, 2048),
+            new EncryptedKeyStore($this->directory, new AuthenticatedTestKeyEncryptor, 2048, 'oauth-provider:keys', 2, new Filesystem, TestApplication::arrayLocks()),
         );
         $this->service = new JwtTokenService(self::ISSUER, $this->keyService, $this->clock($this->now));
     }
