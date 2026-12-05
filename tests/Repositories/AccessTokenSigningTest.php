@@ -6,7 +6,6 @@ namespace PanelAuth\OAuthProvider\Tests\Repositories;
 
 use DateTimeImmutable;
 use FilesystemIterator;
-use Illuminate\Filesystem\Filesystem;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Signer\Key\InMemory;
 use Lcobucci\JWT\Signer\Rsa\Sha256;
@@ -24,7 +23,6 @@ use PanelAuth\OAuthProvider\Services\JwtKeyService;
 use PanelAuth\OAuthProvider\Services\OAuthContext;
 use PanelAuth\OAuthProvider\Services\TokenFamilyService;
 use PanelAuth\OAuthProvider\Tests\Support\AuthenticatedTestKeyEncryptor;
-use PanelAuth\OAuthProvider\Tests\Support\TestApplication;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
@@ -46,7 +44,7 @@ final class AccessTokenSigningTest extends TestCase
     {
         $this->directory = sys_get_temp_dir().'/pelican-oauth-provider-access-token-'.bin2hex(random_bytes(8));
         $this->keyService = new JwtKeyService(
-            new EncryptedKeyStore($this->directory, new AuthenticatedTestKeyEncryptor, 2048, 'oauth-provider:keys', 2, new Filesystem, TestApplication::arrayLocks()),
+            new EncryptedKeyStore($this->directory, new AuthenticatedTestKeyEncryptor, 2048),
         );
         $this->repository = new AccessTokenRepository(
             new OAuthContext,

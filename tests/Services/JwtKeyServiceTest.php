@@ -6,7 +6,6 @@ namespace PanelAuth\OAuthProvider\Tests\Services;
 
 use DateTimeImmutable;
 use FilesystemIterator;
-use Illuminate\Filesystem\Filesystem;
 use LogicException;
 use OpenSSLAsymmetricKey;
 use PanelAuth\OAuthProvider\Exceptions\KeyStorageException;
@@ -14,8 +13,6 @@ use PanelAuth\OAuthProvider\Services\EncryptedKeyStore;
 use PanelAuth\OAuthProvider\Services\JwtKeyService;
 use PanelAuth\OAuthProvider\Tests\Support\AuthenticatedTestKeyEncryptor;
 use PanelAuth\OAuthProvider\Tests\Support\FaultInjectingKeyStore;
-use PanelAuth\OAuthProvider\Tests\Support\TestApplication;
-use PHPUnit\Framework\Attributes\RequiresOperatingSystemFamily;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -31,9 +28,8 @@ final class JwtKeyServiceTest extends TestCase
 
     protected function setUp(): void
     {
-        TestApplication::boot();
         $this->directory = sys_get_temp_dir().'/pelican-oauth-provider-jwt-'.bin2hex(random_bytes(8));
-        $this->store = new EncryptedKeyStore($this->directory, new AuthenticatedTestKeyEncryptor, 2048, 'oauth-provider:keys', 2, new Filesystem, TestApplication::arrayLocks());
+        $this->store = new EncryptedKeyStore($this->directory, new AuthenticatedTestKeyEncryptor, 2048);
         $this->service = $this->makeService();
     }
 
@@ -222,30 +218,6 @@ final class JwtKeyServiceTest extends TestCase
         self::assertFalse($store->lockHeld());
     }
 
-    #[RequiresOperatingSystemFamily('Linux')]
-    public function test_rotation_uses_the_external_cache_lock_without_a_lock_file(): void
-    {
-        $activeKid = $this->service->activeKey()->kid;
-        $watchedLock = TestApplication::arrayLocks()->lock('oauth-provider:keys', 600);
-        self::assertTrue($watchedLock->get());
-        $started = microtime(true);
-
-        try {
-            $this->makeService(7200)->rotate();
-            self::fail('A held lock behind the external cache lock did not block key rotation.');
-        } catch (KeyStorageException) {
-        } finally {
-            $watchedLock->release();
-        }
-
-        self::assertGreaterThanOrEqual(1.9, microtime(true) - $started);
-        self::assertFileDoesNotExist($this->directory.'/.lock');
-        self::assertSame([$activeKid], array_column($this->store->records(), 'kid'), 'A blocked rotation must not create a new key.');
-        $probe = TestApplication::arrayLocks()->lock('oauth-provider:keys', 600);
-        self::assertTrue((bool) $probe->get(), 'The cache lock must be released before rotation could proceed.');
-        $probe->release();
-    }
-
     public function test_a_create_failure_during_rotation_preserves_the_active_key(): void
     {
         $store = new FaultInjectingKeyStore($this->store);
@@ -315,7 +287,7 @@ final class JwtKeyServiceTest extends TestCase
         $this->makeService(3659);
     }
 
-    public function test_it_uses_restrictive_pointer_permissions_on_posix(): void
+    public function test_it_uses_restrictive_pointer_and_lock_permissions_on_posix(): void
     {
         if (DIRECTORY_SEPARATOR === '\\') {
             self::markTestSkipped('POSIX permission bits are not available on Windows.');
@@ -324,7 +296,7 @@ final class JwtKeyServiceTest extends TestCase
         $this->service->activeKey();
 
         self::assertSame(0o600, fileperms($this->directory.'/active.json') & 0o777);
-        self::assertFileDoesNotExist($this->directory.'/.lock');
+        self::assertSame(0o600, fileperms($this->directory.'/.lock') & 0o777);
     }
 
     private function makeService(int $retentionSeconds = 7200): JwtKeyService

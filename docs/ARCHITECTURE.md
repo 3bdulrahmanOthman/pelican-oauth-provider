@@ -197,8 +197,6 @@ On exchange failure, pending revocations are applied after the outer transaction
 
 Key material lives in a protected plugin storage directory outside source control. `EncryptedKeyStore` generates RSA keys, defaults to 3072 bits, encrypts private keys with Laravel `Crypt`, and writes key records and the active pointer atomically. `JwtKeyService` serializes bootstrap, rotation, pruning, and JWKS export with an exclusive lock.
 
-Mutual exclusion uses Laravel's cache lock (`Cache::lock`), so it spans PHP processes and hosts that share the configured cache store. The store must be a lock provider — Redis, Memcached, database, DynamoDB, or the file store — and a store without lock support is rejected at runtime; there is no unlocked fallback. The full critical section (read-decide-write of key records and the active pointer) runs while the lock is held. Contention is polled for at most `OAUTH_PROVIDER_KEY_LOCK_WAIT_SECONDS` (default 10, range 1–60), and the lock expires 30 seconds after that wait, so a crashed holder is recovered while a live holder is never overtaken. The lock name is configurable via `OAUTH_PROVIDER_KEY_LOCK`.
-
 Atomic replacement prevents readers from observing partially written JSON, but it is not a power-loss durability guarantee: PHP buffers are flushed before a same-filesystem rename, while file and directory `fsync` are not currently guaranteed. A host crash or storage failure can therefore lose the latest update. Deployments that require power-loss durability need storage-level guarantees, protected backups, and recovery testing; ambiguous key recovery fails closed.
 
 Each key file contains:

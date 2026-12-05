@@ -6,7 +6,6 @@ namespace PanelAuth\OAuthProvider\Tests\ResponseTypes;
 
 use DateTimeImmutable;
 use FilesystemIterator;
-use Illuminate\Filesystem\Filesystem;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Token\Parser;
 use Lcobucci\JWT\UnencryptedToken;
@@ -21,7 +20,6 @@ use PanelAuth\OAuthProvider\Services\JwtKeyService;
 use PanelAuth\OAuthProvider\Services\JwtTokenService;
 use PanelAuth\OAuthProvider\Services\OAuthContext;
 use PanelAuth\OAuthProvider\Tests\Support\AuthenticatedTestKeyEncryptor;
-use PanelAuth\OAuthProvider\Tests\Support\TestApplication;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -44,7 +42,7 @@ final class OidcBearerTokenResponseTest extends TestCase
     {
         $this->directory = sys_get_temp_dir().'/pelican-oauth-provider-oidc-response-'.bin2hex(random_bytes(8));
         $this->keyService = new JwtKeyService(
-            new EncryptedKeyStore($this->directory, new AuthenticatedTestKeyEncryptor, 2048, 'oauth-provider:keys', 2, new Filesystem, TestApplication::arrayLocks()),
+            new EncryptedKeyStore($this->directory, new AuthenticatedTestKeyEncryptor, 2048),
         );
         $this->jwtService = new JwtTokenService(self::ISSUER, $this->keyService);
         $this->context = new OAuthContext;
