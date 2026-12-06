@@ -66,16 +66,20 @@ Screenshots below are from the running plugin on a local Pelican `1.0.0-rc.4` pa
 
 ## Sign-in flow
 
-An external application adds a "Sign in with Pelican" button to its own login page. Clicking it sends the browser to Pelican's `/oauth/authorize` endpoint with a PKCE `S256` challenge and `state`; an already-authenticated user lands directly on the consent screen.
+An external application adds a "Sign in with Pelican" button to its own login page. Clicking it sends the browser to Pelican's `/oauth/authorize` endpoint with a PKCE `S256` challenge and `state`; an already-authenticated user lands directly on the consent screen, which is styled to match the panel and follows the system light/dark preference.
 
 <table>
   <tr>
     <td width="50%" align="center"><img src="docs/assets/06-demo-login-page.png" alt="Example application login page with a Sign in with Pelican button"><br><sub>Client login page (example app)</sub></td>
     <td width="50%" align="center"><img src="docs/assets/07-after-click-pelican.png" alt="Pelican consent screen after clicking Sign in with Pelican, listing application, redirect URI, and requested scopes"><br><sub>Pelican consent screen (after click)</sub></td>
   </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/08-consent-dark.png" alt="The same Pelican consent screen in dark mode"><br><sub>Consent screen, dark mode</sub></td>
+    <td width="50%" align="center"><sub>Approve issues an authorization code and preserves the client's <code>state</code>; Deny returns <code>error=access_denied</code>.</sub></td>
+  </tr>
 </table>
 
-Both screenshots are from the running plugin on a local Pelican `1.0.0-rc.4` panel; the left page is an illustrative client, not part of the plugin.
+Both screenshots are from the running plugin on a local Pelican `1.0.0-rc.4` panel; the left page is an illustrative client, not part of the plugin. The consent and reauthentication pages are server-rendered, dependency-free documents served under a strict Content-Security-Policy with a single same-origin stylesheet.
 
 ## PKCE and token security
 
