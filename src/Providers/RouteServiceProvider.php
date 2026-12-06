@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use PanelAuth\OAuthProvider\Http\Controllers\AuthorizationController;
 use PanelAuth\OAuthProvider\Http\Controllers\ConsentController;
+use PanelAuth\OAuthProvider\Http\Controllers\ConsentStylesheetController;
 use PanelAuth\OAuthProvider\Http\Controllers\DiscoveryController;
 use PanelAuth\OAuthProvider\Http\Controllers\JwksController;
 use PanelAuth\OAuthProvider\Http\Controllers\ReauthenticationController;
@@ -61,6 +62,14 @@ final class RouteServiceProvider extends ServiceProvider
                     Route::get('oauth/jwks', [JwksController::class, '__invoke'])
                         ->middleware([BoundOAuthRequest::class, 'throttle:oauth-provider-metadata', RevalidateOAuthJwks::class])
                         ->name('oauth-provider.jwks');
+
+                    // Static consent stylesheet. Fixed file, no user input,
+                    // publicly cacheable, and only served while the provider
+                    // is enabled. It runs under the security-header group but
+                    // outside the sensitive no-store middleware.
+                    Route::get('oauth/assets/consent.css', ConsentStylesheetController::class)
+                        ->middleware(['throttle:oauth-provider-metadata'])
+                        ->name('oauth-provider.assets.consent');
                 });
 
                 Route::prefix('oauth')

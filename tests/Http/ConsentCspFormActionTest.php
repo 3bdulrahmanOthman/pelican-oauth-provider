@@ -15,7 +15,7 @@ use PHPUnit\Framework\Attributes\Test;
  */
 final class ConsentCspFormActionTest extends HttpTestCase
 {
-    private const BASE_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+    private const BASE_CSP = "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
     #[Test]
     public function consent_page_csp_allows_the_registered_redirect_origin(): void
@@ -66,7 +66,7 @@ final class ConsentCspFormActionTest extends HttpTestCase
         self::assertStringContainsString("form-action 'self' https://client.example", $csp);
         self::assertStringNotContainsString('evil.example', $csp);
         self::assertSame(
-            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://client.example",
+            "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://client.example",
             $csp,
         );
     }

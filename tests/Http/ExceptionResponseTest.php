@@ -42,7 +42,7 @@ final class ExceptionResponseTest extends HttpTestCase
             ])
             ->assertStatus(419)
             ->assertHeader('Cache-Control', 'no-store, private')
-            ->assertHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+            ->assertHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     }
 
     #[Test]
@@ -54,7 +54,7 @@ final class ExceptionResponseTest extends HttpTestCase
         $this->post('/oauth/token', ['grant_type' => 'password'])
             ->assertStatus(429)
             ->assertHeader('Cache-Control', 'no-store, private')
-            ->assertHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+            ->assertHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     }
 
     #[Test]
@@ -75,7 +75,7 @@ final class ExceptionResponseTest extends HttpTestCase
             ->assertJson(['error' => 'server_error'])
             ->assertDontSee('sensitive database detail')
             ->assertHeader('Cache-Control', 'no-store, private')
-            ->assertHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+            ->assertHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     }
 
     #[Test]
@@ -86,13 +86,13 @@ final class ExceptionResponseTest extends HttpTestCase
         $this->getJson('/oauth/jwks')
             ->assertNotFound()
             ->assertHeader('X-Content-Type-Options', 'nosniff')
-            ->assertHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+            ->assertHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     }
 
     private function assertSensitiveHeaders(TestResponse $response): void
     {
         $response->assertHeader('Cache-Control', 'no-store, private')
             ->assertHeader('X-Content-Type-Options', 'nosniff')
-            ->assertHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+            ->assertHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     }
 }
