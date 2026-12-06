@@ -41,6 +41,10 @@ final class PluginManifestTest extends TestCase
             'nyholm/psr7' => '^1.8',
         ], $manifest['composer_packages']);
         self::assertArrayNotHasKey('meta', $manifest);
+        // The update feed moved to the main pelican.dev host; the Hub host is
+        // no longer the canonical location for plugin metadata.
+        self::assertSame('https://pelican.dev/plugins/oauth-provider/update.json', $manifest['update_url']);
+        self::assertStringNotContainsString('hub.pelican.dev', $manifest['update_url']);
         $composer = json_decode(
             (string) file_get_contents($pluginDirectory.'/composer.json'),
             true,
