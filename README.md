@@ -51,6 +51,32 @@ Public OAuth routes are registered on their own middleware stack (security heade
 
 OAuth clients are managed only by administrators through a Filament resource (`admin/oauth-clients`). Each client has an immutable, one-time-displayed secret stored only as a hash, exact redirect URIs, allowed scopes, and a revoked state. Secrets can be rotated transactionally, which revokes the client's existing codes and tokens. There is no dynamic client registration, and accounts are never created or linked automatically from an OAuth email claim.
 
+Screenshots below are from the running plugin on a local Pelican `1.0.0-rc.4` panel:
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/01-oauth-clients-list-empty.png" alt="Empty OAuth Clients list before registering any client"><br><sub>OAuth Clients resource</sub></td>
+    <td width="50%" align="center"><img src="docs/assets/02-oauth-clients-create-form.png" alt="Create OAuth Client form with name, redirect URIs, scopes and confidentiality toggle"><br><sub>Create client form</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/03-oauth-clients-create-filled.png" alt="Create OAuth Client form populated with a name, redirect URI and selected scopes"><br><sub>Filled create form</sub></td>
+    <td width="50%" align="center"><img src="docs/assets/05-oauth-clients-list-populated.png" alt="OAuth Clients list with a registered client"><br><sub>Registered clients</sub></td>
+  </tr>
+</table>
+
+## Sign-in flow
+
+An external application adds a "Sign in with Pelican" button to its own login page. Clicking it sends the browser to Pelican's `/oauth/authorize` endpoint with a PKCE `S256` challenge and `state`; an already-authenticated user lands directly on the consent screen.
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/06-demo-login-page.png" alt="Example application login page with a Sign in with Pelican button"><br><sub>Client login page (example app)</sub></td>
+    <td width="50%" align="center"><img src="docs/assets/07-after-click-pelican.png" alt="Pelican consent screen after clicking Sign in with Pelican, listing application, redirect URI, and requested scopes"><br><sub>Pelican consent screen (after click)</sub></td>
+  </tr>
+</table>
+
+Both screenshots are from the running plugin on a local Pelican `1.0.0-rc.4` panel; the left page is an illustrative client, not part of the plugin.
+
 ## PKCE and token security
 
 - PKCE `S256` proof, `state`, and an explicit consent decision are required for every authorization.
