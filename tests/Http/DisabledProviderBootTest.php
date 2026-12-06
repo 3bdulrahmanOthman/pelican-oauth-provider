@@ -31,7 +31,7 @@ final class DisabledProviderBootTest extends HttpTestCase
         $this->getJson('/.well-known/openid-configuration')
             ->assertNotFound()
             ->assertHeader('X-Content-Type-Options', 'nosniff')
-            ->assertHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+            ->assertHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
         $this->getJson('/oauth/jwks')->assertNotFound();
         $this->postJson('/oauth/token')->assertNotFound();
     }

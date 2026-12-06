@@ -38,6 +38,11 @@ final class AddOAuthSecurityHeaders
      * redirect origin or the post-consent redirect to the client is blocked.
      * Only the exact origin of the already-validated redirect URI is added;
      * everything else stays restricted to 'self'.
+     *
+     * `style-src 'self'` permits exactly one same-origin stylesheet for the
+     * server-rendered consent and reauthentication pages. Inline styles
+     * remain blocked; scripts and all other resources stay disabled by
+     * `default-src 'none'`.
      */
     private function contentSecurityPolicy(Request $request): string
     {
@@ -52,7 +57,7 @@ final class AddOAuthSecurityHeaders
             }
         }
 
-        return "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action ".$formAction;
+        return "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action ".$formAction;
     }
 
     /** Fail-closed origin extraction from an already-validated redirect URI. */
